@@ -211,7 +211,7 @@ The same three steps for the other benchmarks (the results, and the commands tha
 - [docs/MEMORY.md](docs/MEMORY.md) — collecting the memories
 - [docs/RUN.md](docs/RUN.md) — running each benchmark, the results with their commands, other experiments, videos,
   failures
-- [docs/IMPROVED.md](docs/IMPROVED.md) — the improved version against the paper's method
+- [docs/IMPROVED.md](docs/IMPROVED.md) — how RAAG further improves on the success rates reported in the paper
 - [docs/REAL_ROBOT.md](docs/REAL_ROBOT.md) — the SO-ARM101 experiments
 
 ## Citation
