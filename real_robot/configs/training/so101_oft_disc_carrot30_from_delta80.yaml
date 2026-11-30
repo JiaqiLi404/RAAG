@@ -1,0 +1,57 @@
+# Continues delta80 (model.init_from) on carrot_white_plate_60 episodes 0-29; otherwise its recipe.
+schema_version: 1
+
+experiment:
+  name: so101_oft_disc_carrot30_from_delta80_v1
+  upstream_repository: https://github.com/moojink/openvla-oft.git
+  upstream_commit: e4287e94541f459edc4feabc4e181f537cd569a8
+
+data:
+  dataset_name: so101_raag_pick_place
+  dataset_version: 2.0.0
+  fps: 10
+  image_size: 256
+  num_images_in_input: 2
+  action_dim: 6
+  proprio_dim: 6
+  action_chunk_size: 10
+  action_space: delta
+  required_target: white_plate
+  required_instruction_fragment: white plate
+
+model:
+  # Base model of the run init_from names.
+  base_checkpoint: openvla/openvla-7b
+  # train.py --init-from takes the merged checkpoint of this run and step.
+  init_from:
+    run: so101_oft_disc_delta80_v1
+    step: 3640
+  action_representation: discrete
+  use_l1_regression: false
+  use_diffusion: false
+  use_film: true
+  use_proprio: true
+  lora_rank: 32
+  lora_dropout: 0.0
+
+training:
+  seed: 404
+  batch_size_per_gpu: 2
+  gradient_accumulation_steps: 32
+  target_epochs: 20
+  learning_rate: 5.0e-4
+  lr_warmup_steps: 0
+  lr_decay_fraction: 0.5
+  validation_every_epochs: 1
+  checkpoint_every_epochs: 5
+  shuffle_buffer_size: 20000
+  image_augmentation: true
+  validation_time_limit_s: 180
+  merge_lora_during_training: false
+  keep_all_checkpoints: true
+
+logging:
+  wandb_mode: offline
+  wandb_entity: local
+  wandb_project: raag-so101
+  log_every_steps: 10

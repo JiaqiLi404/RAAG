@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 480" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-labelledby="title">
+  <title id="title">The three computers of the robot setup: the robot computer sends its observations to the inference computer over one port, 8777, and gets the next actions back, already guided by RAAG, which reads the memory there; the training computer makes the policy and the memory from the demonstrations</title>
+  <defs>
+    <marker id="online" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#0969da"/></marker>
+    <marker id="copied" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#6e7781"/></marker>
+  </defs>
+  <rect x="1" y="1" width="998" height="478" rx="12" fill="#ffffff" stroke="#d0d7de"/>
+
+  <g fill="#f6f8fa" stroke="#8c959f" stroke-width="1.5">
+    <rect x="28" y="28" width="280" height="232" rx="10"/>
+    <rect x="652" y="28" width="320" height="232" rx="10"/>
+    <rect x="357" y="324" width="286" height="104" rx="10"/>
+  </g>
+
+  <g fill="#1f2328" font-size="20" font-weight="600">
+    <text x="48" y="62">Robot computer</text>
+    <text x="672" y="62">Inference computer</text>
+    <text x="377" y="357">Training computer</text>
+  </g>
+  <g fill="#59636e" font-size="14">
+    <text x="48" y="84">Windows, no GPU needed</text>
+    <text x="672" y="84">Linux, NVIDIA GPU with 24 GB</text>
+    <text x="377" y="379">Linux, NVIDIA GPU with 48 GB</text>
+  </g>
+  <g fill="#1f2328" font-size="15">
+    <text x="48" y="122">SO-ARM101, leader arm, cameras</text>
+    <text x="48" y="150">calibrates the setup</text>
+    <text x="48" y="178">records the demonstrations</text>
+    <text x="48" y="206">checks every action</text>
+    <text x="48" y="234">and moves the arm</text>
+    <text x="377" y="409">trains the policy, builds the memory</text>
+  </g>
+
+  <g fill="#ddf4ff" stroke="#0969da" stroke-width="1.5">
+    <rect x="672" y="102" width="280" height="38" rx="8"/>
+    <rect x="672" y="152" width="280" height="38" rx="8"/>
+    <rect x="672" y="202" width="280" height="38" rx="8"/>
+  </g>
+  <g fill="#1f2328" font-size="15">
+    <text x="686" y="126"><tspan font-weight="600">SAM 3</tspan> finds the object</text>
+    <text x="686" y="176"><tspan font-weight="600">OpenVLA-OFT</tspan> scores the actions</text>
+    <text x="686" y="226"><tspan font-weight="600">RAAG</tspan>, with the memory, guides them</text>
+  </g>
+
+  <g fill="#0969da" font-size="15" font-weight="600" text-anchor="middle">
+    <text x="480" y="62">port 8777</text>
+  </g>
+  <g stroke="#0969da" stroke-width="2" fill="none">
+    <path d="M308 121 H650" marker-end="url(#online)"/>
+    <path d="M308 171 H650" marker-end="url(#online)"/>
+    <path d="M652 221 H310" marker-end="url(#online)"/>
+  </g>
+  <g fill="#1f2328" font-size="14" text-anchor="middle">
+    <text x="480" y="112"><tspan fill="#0969da" font-weight="600">1</tspan>&#160; first overhead image, the object's name</text>
+    <text x="480" y="162"><tspan fill="#0969da" font-weight="600">2</tspan>&#160; both images, joint state, instruction</text>
+    <text x="480" y="212"><tspan fill="#0969da" font-weight="600">3</tspan>&#160; the next actions, guided by RAAG</text>
+  </g>
+
+  <g stroke="#6e7781" stroke-width="2" fill="none" stroke-dasharray="7 5">
+    <path d="M168 260 V376 H355" marker-end="url(#copied)"/>
+    <path d="M643 376 H812 V262" marker-end="url(#copied)"/>
+  </g>
+  <g fill="#1f2328" font-size="14">
+    <text x="180" y="312">demonstrations, calibration</text>
+    <text x="658" y="366">policy, memory,</text>
+    <text x="658" y="396">calibration</text>
+  </g>
+
+  <g font-size="13" fill="#59636e">
+    <path d="M300 456 H340" stroke="#0969da" stroke-width="2"/>
+    <text x="348" y="460">while the robot runs, over one port</text>
+    <path d="M600 456 H640" stroke="#6e7781" stroke-width="2" stroke-dasharray="7 5"/>
+    <text x="648" y="460">copied once</text>
+  </g>
+</svg>

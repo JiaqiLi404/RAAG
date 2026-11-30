@@ -1,0 +1,7 @@
+# Datasets, banks, weights, calibration data and logs live here, outside version control.
+outputs/
+*.npz
+*.png
+*.jpg
+*.jpeg
+__pycache__/

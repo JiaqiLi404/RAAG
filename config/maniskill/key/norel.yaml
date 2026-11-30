@@ -1,0 +1,9 @@
+# Retrieval-key ablation of the paper's original method (guided.yaml), -Relation: no gripper-object relation term
+# (shape and orientation kept).
+extends:
+  - ../../guided.yaml
+
+localize:
+  index:
+    weights:
+      dxyz: 0.0

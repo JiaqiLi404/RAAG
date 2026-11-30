@@ -1,0 +1,56 @@
+[
+  {
+    "row": "pi0 frozen",
+    "libero": [
+      "pi0_frozen/1"
+    ],
+    "plus": [
+      "pi0_frozen/1"
+    ]
+  },
+  {
+    "row": "pi0 improved",
+    "libero": [
+      "pi0_improved/1"
+    ],
+    "plus": [
+      "pi0_improved/1"
+    ]
+  },
+  {
+    "row": "pi05 frozen",
+    "libero": [
+      "pi05_frozen/1"
+    ],
+    "plus": [
+      "pi05_frozen/1"
+    ]
+  },
+  {
+    "row": "pi05 improved",
+    "libero": [
+      "pi05_improved/1"
+    ],
+    "plus": [
+      "pi05_improved/1"
+    ]
+  },
+  {
+    "row": "oft frozen",
+    "libero": [
+      "oft_frozen/1"
+    ],
+    "plus": [
+      "oft_frozen/1"
+    ]
+  },
+  {
+    "row": "oft improved",
+    "libero": [
+      "oft_improved/1"
+    ],
+    "plus": [
+      "oft_improved/1"
+    ]
+  }
+]

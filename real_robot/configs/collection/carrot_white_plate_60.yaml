@@ -1,0 +1,24 @@
+schema_version: 1
+extends: _base/so101_dual_camera_white_plate.yaml
+
+# Carrot-only demonstrations on the laptop setup; its cameras and scene differ, so never merge with the black-plate datasets.
+dataset:
+  dataset_id: so101_carrot_white_plate_v1
+  repo_id: local/so101_carrot_white_plate
+  root: real_robot/outputs/datasets/so101_carrot_white_plate
+  calibration_profile: real_robot/outputs/calibration_data/profiles/lab_20261116
+  note: Human demonstrations for a carrot-only OFT policy; not a policy-success memory bank.
+
+recording:
+  success_rule: Carrot resting completely on the plate, gripper reopened, no human assistance, one clean grasp, and at least one second of post-release frames.
+
+scene_contract:
+  visible_task_objects: [carrot]
+  target_container: white_plate
+  rule: Exactly the toy carrot and one white plate on the table, both fully visible in the top view; no other objects. The plate is empty when an episode starts.
+  placement: Vary the carrot's position and orientation and the plate's position across the reachable workspace, including the deployment start pose; keep a collision-free route.
+
+# Thirty demonstrations in each spatial direction.
+batches:
+  - {episodes: [0, 29], purpose: training_demo, retrieval_group: put_on_plate, task_id: carrot_on_white_plate, instruction: "Put the carrot on the white plate.", object: carrot, object_prompt: "carrot", target: white_plate, target_prompt: "white plate", scene_cell: left_to_right, successful: true}
+  - {episodes: [30, 59], purpose: training_demo, retrieval_group: put_on_plate, task_id: carrot_on_white_plate, instruction: "Put the carrot on the white plate.", object: carrot, object_prompt: "carrot", target: white_plate, target_prompt: "white plate", scene_cell: right_to_left, successful: true}

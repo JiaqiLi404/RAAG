@@ -1,0 +1,10 @@
+# Retrieval-key ablation of the improved method (revised.yaml), -Appearance: no crop-embedding term in the grasp
+# retrieval (pose, height and relation kept).
+extends:
+  - ../../revised.yaml
+
+grasp:
+  index:
+    w_emb: 0.0
+  guide:
+    w_emb: 0.0

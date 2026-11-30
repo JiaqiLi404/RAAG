@@ -1,0 +1,10 @@
+# Retrieval-key ablation of the paper's original method (guided.yaml), -Shape: no contour IoU or elongation terms
+# (relation and orientation kept).
+extends:
+  - ../../guided.yaml
+
+localize:
+  index:
+    weights:
+      iou: 0.0
+      elong: 0.0

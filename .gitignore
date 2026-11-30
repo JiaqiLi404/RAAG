@@ -1,0 +1,84 @@
+__pycache__
+.vscode
+*.log
+*.idx
+*.npy
+requirements/**/__pycache__/
+*.DS_Store
+*.out
+build
+dist
+logs/*
+outputs/*
+*.so
+.venv
+.docs-venv
+uv.lock
+PKG-INFO
+*.egg-info/
+
+# generated videos and traces
+/viz/
+/.claude/
+/.cursor/
+
+# local-only workspace folders
+/reference_repos/
+/weights/
+# model weights on the robot's machine
+/real_robot/weights/
+/data_cache/
+/.env
+/.env.installed
+/.venv*/
+# requirements/setup.sh's tools (micromamba, conda-forge's uv, ffmpeg, ImageMagick, ...)
+/.tools/
+/.venv-tools/
+/.venv-bootstrap/
+/.codex/
+/.idea/
+/.libero/
+/.tmp/
+/runs/
+/merged_models/
+/data/
+/test/
+
+# Large local artifacts.
+*.pth
+*.pt
+*.bin
+*.zip
+*.tar.gz
+/outputs/
+/results/
+/.agents/
+/.imgcmp/
+
+# venvs built under requirements/
+requirements/.venv*/
+/.uv_cache/
+# package caches inside the checkout
+/.cache/
+# checkpoints (the default profile of raag/paths.py; requirements/setup.sh models)
+/models/
+# External dependencies fetched by the installer.
+/third_party/*
+!/third_party/openpi/
+!/third_party/openvla-oft/
+/paper/
+.pytest_cache/
+.ruff_cache/
+
+# Development-only files and workstation-specific configuration.
+/cluster/
+*.sbatch
+/raag/paths_site.py
+/AGENTS.md
+/CLAUDE.md
+/.planning/
+/.env.*
+/real_robot/remote_gpu/
+/real_robot/configs/collection/_base/so101_dual_camera_*.yaml
+!/real_robot/configs/collection/_base/so101_dual_camera_black_plate.yaml
+!/real_robot/configs/collection/_base/so101_dual_camera_white_plate.yaml

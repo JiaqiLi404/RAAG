@@ -1,0 +1,10 @@
+# The frozen policy through RAAG's request: the gate never opens (gate=9), so every chunk is the policy's own.
+# Read by raag.envs.libero.configs: scripts.eval_libero --raag-config frozen.
+# The protocol every LIBERO configuration shares: official init states 0-49, the memory from frozen pi0.5's successes
+# on inits 0-29, and the options calib=exact, ownmem=1, langgt=1 (raag.envs.libero.client.raag documents each).
+opts: gate=9+n=1+lockd=0.12+calib=exact+ownmem=1+langgt=1   # --raag-opts
+guide_n: 0                                                   # the openpi server's GUIDE_N / GUIDE_STEP (0: no pull)
+guide_step: 0.5
+banks: {spatial: p1, object: p1, goal: p2, "10": p2}         # outputs/memory/libero/<bank> per suite
+models:                                                      # per frozen policy (pi05, pi0, oft): what changes
+  oft: {replan: 8}

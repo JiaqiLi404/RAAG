@@ -1,0 +1,18 @@
+# The paper's original method on the SIMPLER bridge tasks: default.yaml (rerank) with the overrides the hard
+# 60/120-step horizon and the chunk_len=1 policies need.
+extends:
+  - ../default.yaml
+
+localize:
+  guide:
+    handoff_ceiling: 0.08  # no hand-off to the grasp when the approach converged farther than this (m)
+    mem_h: 6            # memory replay steps per round
+
+grasp:
+  guide:
+    grip_verify_margin: 0.008  # empty grasp: the closed grip reads this far below the memory's post-close grip (m)
+
+transport:
+  guide:
+    release_xy_tau: 0.015  # release within this horizontal error of the memory's release pose (m)
+    release_align_steps: 8

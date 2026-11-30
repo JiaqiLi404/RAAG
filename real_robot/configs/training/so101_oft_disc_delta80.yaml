@@ -1,0 +1,59 @@
+# OpenVLA-OFT with the discrete action-token head on the merged 80-episode anchored-delta export.
+schema_version: 1
+
+experiment:
+  name: so101_oft_disc_delta80_v1
+  upstream_repository: https://github.com/moojink/openvla-oft.git
+  upstream_commit: e4287e94541f459edc4feabc4e181f537cd569a8
+
+data:
+  dataset_name: so101_raag_pick_place
+  dataset_version: 2.0.0
+  fps: 10
+  image_size: 256
+  num_images_in_input: 2
+  action_dim: 6
+  proprio_dim: 6
+  action_chunk_size: 10
+  # Arm: action[t+h] - qpos[t] (deployment adds the measured qpos back); gripper: absolute.
+  action_space: delta
+  required_target: black_plate
+  required_instruction_fragment: black plate
+
+model:
+  base_checkpoint: openvla/openvla-7b
+  # OpenVLA's 256-bin next-token head (no action_head--*.pt); needs both flags below false.
+  action_representation: discrete
+  use_l1_regression: false
+  use_diffusion: false
+  use_film: true
+  use_proprio: true
+  lora_rank: 32
+  lora_dropout: 0.0
+
+training:
+  seed: 404
+  # Effective batch = this x accumulation x GPUs = 64 on one GPU; --batch-size-per-gpu overrides it.
+  batch_size_per_gpu: 2
+  # Needs the SO101 patch that gates saves and validation on the step boundary (train.py checks).
+  gradient_accumulation_steps: 32
+  target_epochs: 20
+  # The official LIBERO recipe's rate for an effective batch of 64.
+  learning_rate: 5.0e-4
+  lr_warmup_steps: 0
+  lr_decay_fraction: 0.5
+  validation_every_epochs: 1
+  checkpoint_every_epochs: 5
+  # finetune.py uses a tenth of it for validation, enough to hold the whole validation split.
+  shuffle_buffer_size: 20000
+  image_augmentation: true
+  validation_time_limit_s: 180
+  # Save adapter-only checkpoints; merge the chosen one offline with materialize_checkpoint.
+  merge_lora_during_training: false
+  keep_all_checkpoints: true
+
+logging:
+  wandb_mode: offline
+  wandb_entity: local
+  wandb_project: raag-so101
+  log_every_steps: 10

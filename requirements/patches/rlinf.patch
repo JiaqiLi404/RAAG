@@ -1,0 +1,2798 @@
+# This repository's changes to RLinf at fc9b565d78a5a3fccaefa9c85123d234585ba229, applied to its checkout
+# (third_party/RLinf-src) by requirements/setup.sh: RAAG's logit bias and sdpa attention in the OpenVLA-OFT model,
+# and further changes of ours across 31 files. RLinf is Apache-2.0.
+diff --git a/rlinf/config.py b/rlinf/config.py
+index 1d25d2e..0d57150 100644
+--- a/rlinf/config.py
++++ b/rlinf/config.py
+@@ -788,6 +788,122 @@ def validate_megatron_cfg(cfg: DictConfig) -> DictConfig:
+     return cfg
+ 
+ 
++def _get_visible_cuda_count() -> int:
++    """Return the number of GPUs visible to this process, falling back to 1."""
++    visible_devices = os.environ.get("CUDA_VISIBLE_DEVICES", None)
++    if visible_devices is not None:
++        devices = [
++            device.strip()
++            for device in visible_devices.split(",")
++            if device.strip() and device.strip() != "-1"
++        ]
++        return max(len(devices), 1)
++    return max(torch.cuda.device_count(), 1)
++
++
++def _get_hydra_config_name() -> Optional[str]:
++    """Best-effort Hydra config name lookup for experiment naming."""
++    try:
++        from hydra.core.hydra_config import HydraConfig
++
++        if not HydraConfig.initialized():
++            return None
++        hydra_cfg = HydraConfig.get()
++        config_name = getattr(hydra_cfg.job, "config_name", None)
++        if not config_name:
++            config_name = getattr(hydra_cfg.runtime, "choices", {}).get("config")
++    except Exception:
++        return None
++
++    if not config_name:
++        return None
++    return os.path.splitext(os.path.basename(str(config_name)))[0]
++
++
++def _configure_runner_output_layout(cfg: DictConfig) -> None:
++    """Normalize local output paths to ``<root>/<experiment>``.
++
++    Most embodied configs historically set ``runner.logger.log_path`` to
++    ``../results`` and kept the experiment name separately. This helper keeps
++    already-specific paths unchanged, while moving the legacy parent-directory
++    results root to ``results`` and turning generic roots into
++    ``results/<experiment_name>``.
++    """
++    logger_cfg = cfg.runner.get("logger", None)
++    if logger_cfg is None:
++        return
++
++    def normalize_legacy_results_root(path: str) -> str:
++        normalized = os.path.normpath(str(path))
++        if os.path.isabs(normalized):
++            return normalized
++        parts = normalized.split(os.sep)
++        if len(parts) >= 2 and parts[0] == os.pardir and parts[1] == "results":
++            return os.path.join("results", *parts[2:]) if len(parts) > 2 else "results"
++        return normalized
++
++    experiment_name = (
++        logger_cfg.get("experiment_name", None)
++        or cfg.runner.get("experiment_name", None)
++        or _get_hydra_config_name()
++        or "default"
++    )
++    experiment_name = os.path.splitext(os.path.basename(str(experiment_name)))[0]
++    if not experiment_name:
++        experiment_name = "default"
++
++    log_path = logger_cfg.get("log_path", "logs")
++    if log_path is None:
++        return
++
++    normalized_log_path = normalize_legacy_results_root(str(log_path))
++    if os.path.basename(normalized_log_path) in {"results", "logs"}:
++        normalized_log_path = os.path.join(normalized_log_path, experiment_name)
++
++    output_dir = os.path.dirname(normalized_log_path) or "."
++    output_experiment_name = os.path.basename(normalized_log_path)
++    configured_output_dir = cfg.runner.get("output_dir", None)
++    if configured_output_dir is not None:
++        configured_output_dir = normalize_legacy_results_root(str(configured_output_dir))
++
++    with open_dict(cfg):
++        cfg.runner.logger.log_path = normalized_log_path
++        cfg.runner.output_dir = configured_output_dir or output_dir
++        cfg.runner.experiment_name = cfg.runner.get(
++            "experiment_name", None
++        ) or output_experiment_name
++        if not cfg.runner.logger.get("experiment_name", None):
++            cfg.runner.logger.experiment_name = experiment_name
++
++
++def _configure_eval_parallelism(cfg: DictConfig) -> None:
++    """Derive eval env count and rollout epochs from eval-facing knobs."""
++    eval_cfg = cfg.env.eval
++    envs_per_gpu = int(eval_cfg.get("num_envs_per_gpu", 1))
++    assert envs_per_gpu > 0, "env.eval.num_envs_per_gpu must be greater than 0"
++    total_num_envs = _get_visible_cuda_count() * envs_per_gpu
++
++    num_eval_episodes = eval_cfg.get("num_eval_episodes", None)
++
++    with open_dict(cfg):
++        cfg.env.eval.total_num_envs = total_num_envs
++        cfg.env.eval.total_eval_episodes = num_eval_episodes
++
++    if num_eval_episodes is None:
++        with open_dict(cfg):
++            cfg.env.eval.num_rollout_epochs = 1
++        return
++
++    num_eval_episodes = int(num_eval_episodes)
++    assert num_eval_episodes > 0, "env.eval.num_eval_episodes must be greater than 0"
++    rollout_epoch = (num_eval_episodes + total_num_envs - 1) // total_num_envs
++
++    with open_dict(cfg):
++        cfg.env.eval.num_eval_episodes = num_eval_episodes
++        cfg.env.eval.total_eval_episodes = num_eval_episodes
++        cfg.env.eval.num_rollout_epochs = rollout_epoch
++
++
+ def validate_embodied_cfg(cfg):
+     model_type = SupportedModel(cfg.actor.model.model_type)
+     assert model_type in EMBODIED_MODEL, (
+@@ -815,6 +931,7 @@ def validate_embodied_cfg(cfg):
+     env_world_size = component_placement.get_world_size("env")
+ 
+     if cfg.runner.val_check_interval > 0 or cfg.runner.only_eval:
++        _configure_eval_parallelism(cfg)
+         assert cfg.env.eval.total_num_envs > 0, (
+             "Total number of parallel environments for evaluation must be greater than 0"
+         )
+@@ -825,7 +942,7 @@ def validate_embodied_cfg(cfg):
+             "Total number of parallel environments for evaluation must be divisible by the number of environment processes and the number of pipeline stages"
+         )
+         assert cfg.env.eval.total_num_envs // env_world_size // stage_num > 0, (
+-            "env.eval.total_num_envs // env_world_size // rollout.pipeline_stage_num must be greater than 0"
++            "Derived eval environment count // env_world_size // rollout.pipeline_stage_num must be greater than 0"
+         )
+         assert (
+             cfg.env.eval.total_num_envs
+@@ -834,7 +951,7 @@ def validate_embodied_cfg(cfg):
+             % cfg.env.eval.group_size
+             == 0
+         ), (
+-            "env.eval.total_num_envs // env_world_size // rollout.pipeline_stage_num must be divisible by the group size"
++            "Derived eval environment count // env_world_size // rollout.pipeline_stage_num must be divisible by the group size"
+         )
+         assert (
+             cfg.env.eval.max_steps_per_rollout_epoch % cfg.actor.model.num_action_chunks
+@@ -1009,6 +1126,7 @@ def validate_offline_cfg(cfg: DictConfig) -> DictConfig:
+         component_placement = HybridComponentPlacement(cfg, Cluster())
+         stage_num = cfg.rollout.pipeline_stage_num
+         env_world_size = component_placement.get_world_size("env")
++        _configure_eval_parallelism(cfg)
+         assert cfg.env.eval.total_num_envs > 0, (
+             "Total number of parallel environments for evaluation must be greater than 0"
+         )
+@@ -1019,7 +1137,7 @@ def validate_offline_cfg(cfg: DictConfig) -> DictConfig:
+             "Total number of parallel environments for evaluation must be divisible by the number of environment processes and the number of pipeline stages"
+         )
+         assert cfg.env.eval.total_num_envs // env_world_size // stage_num > 0, (
+-            "env.eval.total_num_envs // env_world_size // rollout.pipeline_stage_num must be greater than 0"
++            "Derived eval environment count // env_world_size // rollout.pipeline_stage_num must be greater than 0"
+         )
+         assert (
+             cfg.env.eval.total_num_envs
+@@ -1028,7 +1146,7 @@ def validate_offline_cfg(cfg: DictConfig) -> DictConfig:
+             % cfg.env.eval.group_size
+             == 0
+         ), (
+-            "env.eval.total_num_envs // env_world_size // rollout.pipeline_stage_num must be divisible by the group size"
++            "Derived eval environment count // env_world_size // rollout.pipeline_stage_num must be divisible by the group size"
+         )
+         assert (
+             cfg.env.eval.max_steps_per_rollout_epoch % cfg.actor.model.num_action_chunks
+@@ -1176,6 +1294,8 @@ def validate_coding_online_rl_cfg(cfg: DictConfig) -> DictConfig:
+ def validate_cfg(cfg: DictConfig) -> DictConfig:
+     OmegaConf.set_struct(cfg, True)
+ 
++    _configure_runner_output_layout(cfg)
++
+     with open_dict(cfg):
+         cfg.runner.per_worker_log = cfg.runner.get("per_worker_log", False)
+         cfg.runner.per_worker_log_path = None
+@@ -1189,7 +1309,6 @@ def validate_cfg(cfg: DictConfig) -> DictConfig:
+             cfg.runner.nsight_output_path = os.path.abspath(
+                 os.path.join(
+                     cfg.runner.logger.log_path,
+-                    cfg.runner.logger.experiment_name,
+                     "nsights",
+                 )
+             )
+diff --git a/rlinf/data/datasets/d4rl.py b/rlinf/data/datasets/d4rl.py
+index 58d4e01..e441ed2 100644
+--- a/rlinf/data/datasets/d4rl.py
++++ b/rlinf/data/datasets/d4rl.py
+@@ -16,6 +16,7 @@
+ 
+ from __future__ import annotations
+ 
++import importlib
+ import os
+ from pathlib import Path
+ from typing import TYPE_CHECKING, Any
+@@ -26,24 +27,37 @@ import tqdm
+ from omegaconf import OmegaConf
+ from torch.utils.data import Dataset
+ 
+-try:
+-    import d4rl
+-except ImportError:  # pragma: no cover
+-    d4rl = None  # type: ignore[assignment]
+-
+-try:
+-    import gym  # type: ignore
+-except ImportError:  # pragma: no cover
+-    gym = None  # type: ignore[assignment]
+-
+ if TYPE_CHECKING:  # pragma: no cover
+-    import gym as _gym
++    import gymnasium as _gym
+ 
+     GymEnv = _gym.Env
+ else:
+     GymEnv = Any
+ 
+ 
++def _load_d4rl() -> Any:
++    try:
++        return importlib.import_module("d4rl")
++    except ImportError as exc:  # pragma: no cover
++        raise ImportError(
++            "D4RLDataset requires optional dependency 'd4rl'. "
++            "Install the d4rl environment extras to use D4RL offline datasets."
++        ) from exc
++
++
++def _load_d4rl_legacy_gym() -> Any:
++    """Load D4RL's legacy Gym registry only for D4RL-specific code paths."""
++    try:
++        legacy_gym = importlib.import_module("gym")
++    except ImportError as exc:  # pragma: no cover
++        raise ImportError(
++            "D4RL still depends on legacy Gym for environment registration. "
++            "Install the d4rl environment extras to use D4RL datasets."
++        ) from exc
++    _load_d4rl()
++    return legacy_gym
++
++
+ class D4RLDataset(Dataset):
+     """D4RL offline transitions as a map-style ``Dataset`` (one row per index).
+ 
+@@ -58,19 +72,7 @@ class D4RLDataset(Dataset):
+         clip_to_eps: bool = True,
+         eps: float = 1e-5,
+     ):
+-        if d4rl is None or gym is None:  # pragma: no cover
+-            missing = []
+-            if gym is None:
+-                missing.append("gym")
+-            if d4rl is None:
+-                missing.append("d4rl")
+-            raise ImportError(
+-                "D4RLDataset requires optional dependencies: "
+-                + ", ".join(missing)
+-                + ". Please install them to use D4RL offline datasets."
+-            )
+-
+-        raw = d4rl.qlearning_dataset(env)
++        raw = _load_d4rl().qlearning_dataset(env)
+         if clip_to_eps:
+             lim = 1 - eps
+             raw["actions"] = np.clip(raw["actions"], -lim, lim)
+@@ -151,24 +153,17 @@ class D4RLDataset(Dataset):
+ 
+     @staticmethod
+     def _default_dataset_path(task_name: str) -> str:
+-        if gym is None:  # pragma: no cover
+-            raise ImportError(
+-                "D4RLDataset.from_path requires 'gym' (or install the embodied env deps)."
+-            )
++        legacy_gym = _load_d4rl_legacy_gym()
+         try:
+-            canonical_env_id = gym.spec(task_name).id
++            canonical_env_id = legacy_gym.spec(task_name).id
+         except Exception:
+             canonical_env_id = task_name
+         return str(Path.home() / ".d4rl" / "datasets" / f"{canonical_env_id}.hdf5")
+ 
+     @staticmethod
+     def infer_obs_action_dims_from_env(task_name: str) -> tuple[int, int]:
+-        """Infer flat obs/action dims from a gym env's spaces."""
+-        if gym is None:  # pragma: no cover
+-            raise RuntimeError(
+-                "Failed to infer D4RL obs/action dims: missing 'gym' dependency."
+-            )
+-        env = gym.make(task_name)
++        """Infer flat obs/action dims from a D4RL env's spaces."""
++        env = _load_d4rl_legacy_gym().make(task_name)
+         try:
+             obs_shape = getattr(env.observation_space, "shape", None)
+             act_shape = getattr(env.action_space, "shape", None)
+@@ -195,18 +190,6 @@ class D4RLDataset(Dataset):
+             else cls._default_dataset_path(task_name)
+         )
+ 
+-        if d4rl is None or gym is None:  # pragma: no cover
+-            missing = []
+-            if gym is None:
+-                missing.append("gym")
+-            if d4rl is None:
+-                missing.append("d4rl")
+-            raise ImportError(
+-                "D4RLDataset.from_path requires optional dependencies: "
+-                + ", ".join(missing)
+-                + ". Please install them to load D4RL datasets."
+-            )
+-
+         try:
+             import h5py  # type: ignore
+         except ImportError as exc:  # pragma: no cover
+@@ -216,7 +199,7 @@ class D4RLDataset(Dataset):
+             ) from exc
+ 
+         if not os.path.exists(path):
+-            env = gym.make(task_name)
++            env = _load_d4rl_legacy_gym().make(task_name)
+             try:
+                 return cls(
+                     env=env, task_name=task_name, clip_to_eps=clip_to_eps, eps=eps
+diff --git a/rlinf/envs/d4rl/d4rl_env.py b/rlinf/envs/d4rl/d4rl_env.py
+index 0a178b7..137f364 100644
+--- a/rlinf/envs/d4rl/d4rl_env.py
++++ b/rlinf/envs/d4rl/d4rl_env.py
+@@ -13,11 +13,11 @@
+ # limitations under the License.
+ 
+ import copy
++import importlib
+ import time
+ from typing import Any, Optional, Union
+ 
+-import d4rl  # noqa: F401  # registers D4RL envs with gym
+-import gym
++import gymnasium as gym
+ import numpy as np
+ import torch
+ 
+@@ -34,6 +34,26 @@ def _cfg_get(cfg: Any, key: str, default: Any) -> Any:
+     return default
+ 
+ 
++def _load_d4rl_legacy_gym() -> Any:
++    """Load D4RL's legacy Gym registry only when the D4RL env is used."""
++    try:
++        legacy_gym = importlib.import_module("gym")
++    except ImportError as exc:  # pragma: no cover
++        raise ImportError(
++            "D4RLEnv still depends on legacy Gym because upstream D4RL "
++            "registers envs through Gym. Install the d4rl environment extras "
++            "to use D4RL."
++        ) from exc
++    try:
++        importlib.import_module("d4rl")
++    except ImportError as exc:  # pragma: no cover
++        raise ImportError(
++            "D4RLEnv requires optional dependency 'd4rl'. Install the d4rl "
++            "environment extras to use D4RL."
++        ) from exc
++    return legacy_gym
++
++
+ def _to_info_list(infos: Any, batch_size: int) -> list[dict[str, Any]]:
+     if isinstance(infos, list):
+         return [dict(info) if isinstance(info, dict) else {} for info in infos]
+@@ -113,15 +133,16 @@ class D4RLEnv(gym.Env):
+         _render_mode = "rgb_array" if _save_video else None
+         self._save_video = _save_video
+         _task_name = self.task_name
++        legacy_gym = _load_d4rl_legacy_gym()
+ 
+         def _make_env() -> gym.Env:
+             if _render_mode is not None:
+                 try:
+-                    return gym.make(_task_name, render_mode=_render_mode)
++                    return legacy_gym.make(_task_name, render_mode=_render_mode)
+                 except TypeError:
+-                    # Older gym may not accept render_mode in make().
+-                    return gym.make(_task_name)
+-            return gym.make(_task_name)
++                    # D4RL's legacy Gym registry may not accept render_mode.
++                    return legacy_gym.make(_task_name)
++            return legacy_gym.make(_task_name)
+ 
+         env_fns = [_make_env for _ in range(self.num_envs)]
+         if self.use_subproc_vector_env:
+@@ -149,7 +170,7 @@ class D4RLEnv(gym.Env):
+     def _build_score_env(task_name: str) -> gym.Env | None:
+         """Build a lightweight env handle for D4RL score normalization."""
+         try:
+-            score_env = gym.make(task_name)
++            score_env = _load_d4rl_legacy_gym().make(task_name)
+         except Exception:
+             return None
+         if not hasattr(score_env, "get_normalized_score"):
+diff --git a/rlinf/envs/frankasim/frankasim_env.py b/rlinf/envs/frankasim/frankasim_env.py
+index e4de3d3..7e50402 100644
+--- a/rlinf/envs/frankasim/frankasim_env.py
++++ b/rlinf/envs/frankasim/frankasim_env.py
+@@ -16,7 +16,7 @@
+ import copy
+ from typing import Any, Optional, Union
+ 
+-import gym
++import gymnasium as gym
+ import numpy as np
+ import torch
+ 
+diff --git a/rlinf/envs/habitat/habitat_env.py b/rlinf/envs/habitat/habitat_env.py
+index 71f3cb3..7b0bf54 100644
+--- a/rlinf/envs/habitat/habitat_env.py
++++ b/rlinf/envs/habitat/habitat_env.py
+@@ -15,7 +15,7 @@
+ import copy
+ from typing import Optional, Union
+ 
+-import gym
++import gymnasium as gym
+ import habitat
+ import numpy as np
+ import torch
+diff --git a/rlinf/envs/habitat/venv.py b/rlinf/envs/habitat/venv.py
+index e0e1e72..7fd78fc 100644
+--- a/rlinf/envs/habitat/venv.py
++++ b/rlinf/envs/habitat/venv.py
+@@ -17,7 +17,7 @@ import warnings
+ from multiprocessing import connection
+ from typing import Any, Callable, Optional, Union
+ 
+-import gym
++import gymnasium as gym
+ import numpy as np
+ from habitat.core.env import RLEnv
+ 
+diff --git a/rlinf/envs/libero/libero_env.py b/rlinf/envs/libero/libero_env.py
+index 23c9945..c99c03d 100644
+--- a/rlinf/envs/libero/libero_env.py
++++ b/rlinf/envs/libero/libero_env.py
+@@ -15,13 +15,15 @@
+ import copy
+ import glob
+ import importlib
++import importlib.util
+ import os
+ import sys
+ from typing import Optional, Union
+ 
+-import gym
++import gymnasium as gym
+ import numpy as np
+ import torch
++import yaml
+ from omegaconf.omegaconf import OmegaConf
+ 
+ from rlinf.envs.libero.utils import (
+@@ -31,7 +33,7 @@ from rlinf.envs.libero.utils import (
+     get_libero_wrist_image,
+     quat2axisangle,
+ )
+-from rlinf.envs.libero.venv import ReconfigureSubprocEnv
++from rlinf.envs.libero.venv import ReconfigureSubprocEnv, _seed_libero_env
+ from rlinf.envs.utils import list_of_dict_to_dict_of_list, to_tensor
+ 
+ libero_type = get_libero_type()
+@@ -69,6 +71,102 @@ if libero_type in ["pro", "plus"]:
+             f"[Main Process Routing Error] Failed to import '{LIBERO_MAIN_MODULE_PATH}'. Error: {e}"
+         )
+ 
++DEFAULT_LIBERO_DATASET_ROOT = "data/libero"
++LIBERO_PATH_CONFIG_KEYS = {
++    "benchmark_root",
++    "bddl_files",
++    "init_states",
++    "datasets",
++    "assets",
++}
++
++
++def _configure_mujoco_egl_device(cfg) -> None:
++    """Pin robosuite EGL rendering to a local device id inside Ray workers."""
++    device_id = os.environ.get("RLINF_MUJOCO_EGL_DEVICE_ID", None)
++    if device_id is None and hasattr(cfg, "get"):
++        device_id = cfg.get("mujoco_egl_device_id", None)
++    if device_id is None:
++        device_id = 0
++
++    os.environ["MUJOCO_EGL_DEVICE_ID"] = str(device_id)
++
++
++def _expand_local_path(path: str) -> str:
++    return os.path.abspath(os.path.expanduser(os.path.expandvars(str(path))))
++
++
++def _write_libero_path_config(
++    benchmark_root: str, dataset_root: str, config_file: str
++) -> dict[str, str]:
++    config_file = _expand_local_path(config_file)
++    config_dir = os.path.dirname(config_file)
++    os.makedirs(config_dir, exist_ok=True)
++    os.environ["LIBERO_CONFIG_PATH"] = config_dir
++
++    path_config = {
++        "benchmark_root": benchmark_root,
++        "bddl_files": os.path.join(benchmark_root, "bddl_files"),
++        "init_states": os.path.join(benchmark_root, "init_files"),
++        "datasets": dataset_root,
++        "assets": os.path.join(benchmark_root, "assets"),
++    }
++    from filelock import FileLock
++
++    lock_path = os.path.join(config_dir, ".config_lock")
++    tmp_path = f"{config_file}.{os.getpid()}.tmp"
++    with FileLock(lock_path):
++        OmegaConf.save(config=OmegaConf.create(path_config), f=tmp_path)
++        os.replace(tmp_path, config_file)
++    return path_config
++
++
++def _has_valid_libero_path_config(config_file: str) -> bool:
++    config_file = _expand_local_path(config_file)
++    if not os.path.isfile(config_file) or os.path.getsize(config_file) == 0:
++        return False
++
++    try:
++        with open(config_file, "r") as f:
++            config = yaml.safe_load(f)
++    except yaml.YAMLError:
++        return False
++
++    return isinstance(config, dict) and LIBERO_PATH_CONFIG_KEYS.issubset(config)
++
++
++def _find_standard_libero_benchmark_root() -> str | None:
++    spec = importlib.util.find_spec("libero.libero")
++    if spec is None:
++        return None
++
++    locations = getattr(spec, "submodule_search_locations", None)
++    if locations:
++        return _expand_local_path(next(iter(locations)))
++    if spec.origin:
++        return os.path.dirname(_expand_local_path(spec.origin))
++    return None
++
++
++def _ensure_standard_libero_config_file() -> None:
++    if get_libero_type() != "standard":
++        return
++
++    config_dir = os.path.expanduser(os.environ.get("LIBERO_CONFIG_PATH", "~/.libero"))
++    config_file = os.path.join(config_dir, "config.yaml")
++    if _has_valid_libero_path_config(config_file):
++        return
++
++    benchmark_root = _find_standard_libero_benchmark_root()
++    if benchmark_root is None:
++        return
++
++    dataset_root = os.environ.get("LIBERO_DATASET_ROOT", DEFAULT_LIBERO_DATASET_ROOT)
++    _write_libero_path_config(benchmark_root, dataset_root, config_file)
++
++
++_ensure_standard_libero_config_file()
++
+ if libero_type == "pro":
+     from liberopro.liberopro.benchmark import Benchmark
+ elif libero_type == "plus":
+@@ -77,6 +175,64 @@ else:
+     from libero.libero.benchmark import Benchmark
+ 
+ 
++def _require_readable_dir(path: str, label: str) -> str:
++    path = _expand_local_path(path)
++    if not os.path.isdir(path):
++        raise FileNotFoundError(f"{label} does not exist: {path}")
++    if not os.access(path, os.R_OK):
++        raise PermissionError(f"{label} is not readable: {path}")
++    return path
++
++
++def _dataset_path_from_root(dataset_root: str, task_suite_name: str | None) -> str:
++    suite_name = str(task_suite_name or "").lower()
++    if suite_name == "libero_130":
++        return dataset_root
++    if suite_name.startswith("libero_"):
++        return os.path.join(dataset_root, suite_name)
++    return dataset_root
++
++
++def _configure_standard_libero_dataset_paths(cfg) -> dict[str, str] | None:
++    if get_libero_type() != "standard":
++        return None
++
++    env_dataset_root = os.environ.get("LIBERO_DATASET_ROOT", None)
++    dataset_root = env_dataset_root or cfg.get("dataset_root", None)
++    dataset_path = cfg.get("dataset_path", None)
++    if dataset_root is None and dataset_path is None:
++        return None
++
++    if dataset_root is None:
++        dataset_root = os.path.dirname(str(dataset_path))
++
++    if env_dataset_root is not None:
++        dataset_path = _dataset_path_from_root(
++            _expand_local_path(env_dataset_root),
++            cfg.get("task_suite_name", None),
++        )
++
++    dataset_root = _require_readable_dir(dataset_root, "LIBERO dataset_root")
++    if dataset_path is not None:
++        dataset_path = _require_readable_dir(dataset_path, "LIBERO dataset_path")
++        version_dir = os.path.join(dataset_path, "1.0.0")
++        if os.path.isdir(version_dir):
++            _require_readable_dir(version_dir, "LIBERO dataset version directory")
++
++    import libero.libero as libero_core
++
++    benchmark_root = os.path.dirname(libero_core.__file__)
++    config_file = getattr(
++        libero_core,
++        "config_file",
++        os.path.join(
++            os.path.expanduser(os.environ.get("LIBERO_CONFIG_PATH", "~/.libero")),
++            "config.yaml",
++        ),
++    )
++    return _write_libero_path_config(benchmark_root, dataset_root, config_file)
++
++
+ class LiberoEnv(gym.Env):
+     def __init__(self, cfg, num_envs, seed_offset, total_num_processes, worker_info):
+         self.seed_offset = seed_offset
+@@ -91,12 +247,17 @@ class LiberoEnv(gym.Env):
+         self.use_fixed_reset_state_ids = cfg.use_fixed_reset_state_ids
+         self.specific_reset_id = cfg.get("specific_reset_id", None)
+         self.task_id_filter = cfg.get("task_id_filter", None)
++        self.num_eval_episodes = cfg.get("num_eval_episodes", None)
++        if self.num_eval_episodes is not None:
++            self.num_eval_episodes = int(self.num_eval_episodes)
+         if self.task_id_filter is not None:
+             self.task_id_filter = list(self.task_id_filter)
+ 
+         self.ignore_terminations = cfg.ignore_terminations
+         self.auto_reset = cfg.auto_reset
+ 
++        self.libero_path_config = _configure_standard_libero_dataset_paths(cfg)
++
+         self._generator = np.random.default_rng(seed=self.seed)
+         self._generator_ordered = np.random.default_rng(seed=0)
+         self.start_idx = 0
+@@ -107,6 +268,8 @@ class LiberoEnv(gym.Env):
+         self.reset_state_ids_all = self.get_reset_state_ids_all()
+         self.update_reset_state_ids()
+         self._init_task_and_trial_ids()
++        self._episode_counts = np.zeros(self.num_envs, dtype=np.int64)
++        self._current_episode_seeds = np.full(self.num_envs, self.seed, dtype=np.int64)
+         self._init_env()
+ 
+         self.prev_step_reward = np.zeros(self.num_envs)
+@@ -132,6 +295,7 @@ class LiberoEnv(gym.Env):
+         for env_fn_param in env_fn_params:
+ 
+             def env_fn(param=env_fn_param, _type_val=current_type_val):
++                _configure_mujoco_egl_device(self.cfg)
+                 os.environ["LIBERO_TYPE"] = _type_val
+                 seed = param.pop("seed")
+ 
+@@ -172,7 +336,7 @@ class LiberoEnv(gym.Env):
+                     from libero.libero.envs import OffScreenRenderEnv as WorkerEnv
+ 
+                 env = WorkerEnv(**param)
+-                env.seed(seed)
++                _seed_libero_env(env, seed)
+                 return env
+ 
+             env_fns.append(env_fn)
+@@ -345,7 +509,7 @@ class LiberoEnv(gym.Env):
+                 {
+                     **base_env_args,
+                     "bddl_file_name": final_path,
+-                    "seed": self.seed,
++                    "seed": self._base_env_seed(env_id),
+                 }
+             )
+             task_descriptions.append(task.language)
+@@ -417,8 +581,36 @@ class LiberoEnv(gym.Env):
+             )
+         return reset_state_ids
+ 
++    def _get_trial_major_reset_state_ids(self):
++        task_ids = (
++            sorted(set(int(task_id) for task_id in self.task_id_filter))
++            if self.task_id_filter is not None
++            else range(len(self.trial_id_bins))
++        )
++        task_ids = list(task_ids)
++        target = self.num_eval_episodes
++        max_trials = max(
++            (self.trial_id_bins[task_id] for task_id in task_ids),
++            default=0,
++        )
++        reset_state_ids = []
++        for trial_id in range(max_trials):
++            for task_id in task_ids:
++                if target is not None and len(reset_state_ids) >= target:
++                    return np.array(reset_state_ids, dtype=int)
++                if trial_id >= self.trial_id_bins[task_id]:
++                    continue
++                start = self.cumsum_trial_id_bins[task_id - 1] if task_id > 0 else 0
++                reset_state_ids.append(start + trial_id)
++        return np.array(reset_state_ids, dtype=int)
++
+     def get_reset_state_ids_all(self):
+-        if self._valid_reset_state_ids is not None:
++        use_trial_major_eval_order = (
++            self.cfg.is_eval and self.num_eval_episodes is not None
++        )
++        if use_trial_major_eval_order:
++            reset_state_ids = self._get_trial_major_reset_state_ids()
++        elif self._valid_reset_state_ids is not None:
+             reset_state_ids = self._valid_reset_state_ids.copy()
+         else:
+             reset_state_ids = np.arange(self.total_num_group_envs)
+@@ -431,11 +623,20 @@ class LiberoEnv(gym.Env):
+             repeats = (self.total_num_processes // len(reset_state_ids)) + 1
+             reset_state_ids = np.tile(reset_state_ids, repeats)
+ 
+-        valid_size = len(reset_state_ids) - (
+-            len(reset_state_ids) % self.total_num_processes
+-        )
+-        reset_state_ids = reset_state_ids[:valid_size]
+-        reset_state_ids = reset_state_ids.reshape(self.total_num_processes, -1)
++        if use_trial_major_eval_order:
++            remainder = len(reset_state_ids) % self.total_num_processes
++            if remainder:
++                pad_size = self.total_num_processes - remainder
++                reset_state_ids = np.concatenate(
++                    [reset_state_ids, reset_state_ids[:pad_size]]
++                )
++            reset_state_ids = reset_state_ids.reshape(-1, self.total_num_processes).T
++        else:
++            valid_size = len(reset_state_ids) - (
++                len(reset_state_ids) % self.total_num_processes
++            )
++            reset_state_ids = reset_state_ids[:valid_size]
++            reset_state_ids = reset_state_ids.reshape(self.total_num_processes, -1)
+         return reset_state_ids
+ 
+     def _get_ordered_reset_state_ids(self, num_reset_states):
+@@ -468,6 +669,33 @@ class LiberoEnv(gym.Env):
+ 
+         return np.array(task_ids), np.array(trial_ids)
+ 
++    def _base_env_seed(self, env_id):
++        return int(self.seed + int(env_id))
++
++    def _get_episode_seeds(self, env_idx, reset_state_ids, task_ids, trial_ids):
++        episode_seeds = []
++        for env_id, reset_state_id, task_id, trial_id in zip(
++            env_idx, reset_state_ids, task_ids, trial_ids
++        ):
++            env_id = int(env_id)
++            seed_sequence = np.random.SeedSequence(
++                [
++                    int(self.cfg.seed),
++                    int(self.seed_offset),
++                    env_id,
++                    int(reset_state_id),
++                    int(task_id),
++                    int(trial_id),
++                    int(self._episode_counts[env_id]),
++                ]
++            )
++            seed = int(seed_sequence.generate_state(1, dtype=np.uint32)[0])
++            seed = seed % (2**31 - 1)
++            episode_seeds.append(seed)
++            self._current_episode_seeds[env_id] = seed
++            self._episode_counts[env_id] += 1
++        return episode_seeds
++
+     def _get_reset_states(self, env_idx):
+         if env_idx is None:
+             env_idx = np.arange(self.num_envs)
+@@ -586,11 +814,20 @@ class LiberoEnv(gym.Env):
+         return obs
+ 
+     def _reconfigure(self, reset_state_ids, env_idx):
++        env_idx = np.atleast_1d(env_idx).astype(int)
++        reset_state_ids = np.atleast_1d(reset_state_ids).astype(int)
+         reconfig_env_idx = []
+         task_ids, trial_ids = self._get_task_and_trial_ids_from_reset_state_ids(
+             reset_state_ids
+         )
++        episode_seeds = self._get_episode_seeds(
++            env_idx, reset_state_ids, task_ids, trial_ids
++        )
++        episode_seed_by_env = {
++            int(env_id): int(seed) for env_id, seed in zip(env_idx, episode_seeds)
++        }
+         for j, env_id in enumerate(env_idx):
++            env_id = int(env_id)
+             task_changed = self.task_ids[env_id] != task_ids[j]
+             self.task_ids[env_id] = task_ids[j]
+             self.trial_ids[env_id] = trial_ids[j]
+@@ -598,8 +835,10 @@ class LiberoEnv(gym.Env):
+                 reconfig_env_idx.append(env_id)
+         if reconfig_env_idx:
+             env_fn_params = self.get_env_fn_params(reconfig_env_idx)
++            for env_fn_param, env_id in zip(env_fn_params, reconfig_env_idx):
++                env_fn_param["seed"] = episode_seed_by_env[int(env_id)]
+             self.env.reconfigure_env_fns(env_fn_params, reconfig_env_idx)
+-        self.env.seed(self.seed * len(env_idx))
++        self.env.seed(episode_seeds, id=env_idx)
+         self.env.reset(id=env_idx)
+         variant = os.environ.get(
+             "LIBERO_TYPE",
+@@ -618,6 +857,8 @@ class LiberoEnv(gym.Env):
+     ):
+         if env_idx is None:
+             env_idx = np.arange(self.num_envs)
++        else:
++            env_idx = np.atleast_1d(env_idx).astype(int)
+ 
+         if self.is_start:
+             reset_state_ids = (
+diff --git a/rlinf/envs/libero/venv.py b/rlinf/envs/libero/venv.py
+index acf4862..68aa0b2 100644
+--- a/rlinf/envs/libero/venv.py
++++ b/rlinf/envs/libero/venv.py
+@@ -13,11 +13,14 @@
+ # limitations under the License.
+ 
+ import multiprocessing
++import os
++import sys
++import types
+ import warnings
+ from multiprocessing import connection
+ from typing import Any, Callable, Optional, Union
+ 
+-import gym
++import gymnasium as gym
+ import numpy as np
+ 
+ from rlinf.envs.libero.utils import get_libero_type
+@@ -34,6 +37,193 @@ from rlinf.envs.venv import (
+ # ---------------------------------------------------------------------------
+ # Dynamic Module Import Logic for Libero Pro / Plus
+ # ---------------------------------------------------------------------------
++def _prepare_mujoco_egl_import_env() -> None:
++    """Make robosuite's import-time EGL assertion compatible with WSL EGL."""
++    device_id = os.environ.get(
++        "RLINF_MUJOCO_EGL_DEVICE_ID", os.environ.get("MUJOCO_EGL_DEVICE_ID")
++    )
++    if device_id is None:
++        return
++
++    os.environ["MUJOCO_EGL_DEVICE_ID"] = str(device_id)
++    visible_devices = os.environ.get("CUDA_VISIBLE_DEVICES", "")
++    if visible_devices == "":
++        return
++
++    visible_device_ids = [item.strip() for item in visible_devices.split(",")]
++    if str(device_id) not in visible_device_ids:
++        os.environ["CUDA_VISIBLE_DEVICES"] = ",".join(
++            [str(device_id), *visible_device_ids]
++        )
++
++
++_prepare_mujoco_egl_import_env()
++
++def _install_robosuite_single_arm_env_compat() -> None:
++    """Provide LIBERO's legacy robosuite single-arm imports on robosuite 1.5+."""
++    robot_module_name = "robosuite.robots.single_arm"
++    try:
++        __import__(robot_module_name, fromlist=["SingleArm"])
++    except ModuleNotFoundError as exc:
++        if exc.name != robot_module_name:
++            raise
++        from robosuite.robots.fixed_base_robot import FixedBaseRobot
++
++        robot_compat_module = types.ModuleType(robot_module_name)
++        robot_compat_module.SingleArm = FixedBaseRobot
++        sys.modules[robot_module_name] = robot_compat_module
++
++    env_module_name = "robosuite.environments.manipulation.single_arm_env"
++    try:
++        __import__(env_module_name, fromlist=["SingleArmEnv"])
++        return
++    except ModuleNotFoundError as exc:
++        if exc.name != env_module_name:
++            raise
++
++    from robosuite.environments.manipulation.manipulation_env import ManipulationEnv
++
++    class SingleArmEnv(ManipulationEnv):
++        """Compatibility shim for LIBERO code written against robosuite <=1.4."""
++
++        def __init__(
++            self,
++            robots,
++            env_configuration="default",
++            controller_configs=None,
++            mount_types="default",
++            gripper_types="default",
++            initialization_noise="default",
++            **kwargs,
++        ):
++            kwargs.setdefault("base_types", mount_types)
++            kwargs.setdefault("lite_physics", False)
++            super().__init__(
++                robots=robots,
++                env_configuration=env_configuration,
++                controller_configs=controller_configs,
++                gripper_types=gripper_types,
++                initialization_noise=initialization_noise,
++                **kwargs,
++            )
++
++    compat_module = types.ModuleType(env_module_name)
++    compat_module.SingleArmEnv = SingleArmEnv
++    sys.modules[env_module_name] = compat_module
++
++
++def _install_robosuite_controller_config_compat() -> None:
++    """Provide LIBERO's legacy controller config loader on robosuite 1.5+."""
++    import robosuite as suite
++
++    if hasattr(suite, "load_controller_config"):
++        return
++
++    from robosuite.controllers.composite.composite_controller_factory import (
++        refactor_composite_controller_config,
++    )
++
++    def load_controller_config(
++        custom_fpath: Optional[str] = None,
++        default_controller: Optional[str] = None,
++    ) -> dict[str, Any]:
++        controller_config = suite.load_part_controller_config(
++            custom_fpath=custom_fpath,
++            default_controller=default_controller,
++        )
++        controller_config = refactor_composite_controller_config(
++            controller_config,
++            robot_type="Panda",
++            arms=["right"],
++        )
++        _restore_legacy_osc_pose_frame(controller_config)
++        return controller_config
++
++    suite.load_controller_config = load_controller_config
++
++
++def _restore_legacy_osc_pose_frame(controller_config: dict[str, Any]) -> None:
++    """Match robosuite 1.4 OSC_POSE delta semantics for LIBERO checkpoints."""
++    body_parts = controller_config.get("body_parts", {})
++    for part_config in body_parts.values():
++        if isinstance(part_config, dict) and part_config.get("type") == "OSC_POSE":
++            part_config.setdefault("input_type", "delta")
++            part_config["input_ref_frame"] = "world"
++            continue
++
++        if isinstance(part_config, dict):
++            for nested_config in part_config.values():
++                if (
++                    isinstance(nested_config, dict)
++                    and nested_config.get("type") == "OSC_POSE"
++                ):
++                    nested_config.setdefault("input_type", "delta")
++                    nested_config["input_ref_frame"] = "world"
++
++
++def _install_libero_robot_model_compat() -> None:
++    """Add robosuite 1.5 robot-model metadata to legacy LIBERO Panda models."""
++    import robosuite
++    from packaging.version import Version
++
++    if Version(robosuite.__version__) < Version("1.5"):
++        return
++
++    try:
++        from libero.libero.envs.robots.mounted_panda import MountedPanda
++        from libero.libero.envs.robots.on_the_ground_panda import OnTheGroundPanda
++    except ModuleNotFoundError as exc:
++        if exc.name and not exc.name.startswith("libero"):
++            raise
++        return
++
++    def default_gripper(self) -> dict[str, str]:
++        return {"right": "PandaGripper"}
++
++    def default_controller_config(self) -> dict[str, str]:
++        return {"right": "default_panda"}
++
++    for robot_cls, base_name in (
++        (MountedPanda, "RethinkMount"),
++        (OnTheGroundPanda, "NullMount"),
++    ):
++        robot_cls.arms = ["right"]
++        robot_cls.default_base = property(lambda self, name=base_name: name)
++        robot_cls.default_gripper = property(default_gripper)
++        robot_cls.default_controller_config = property(default_controller_config)
++
++
++def _install_robosuite_egl_context_compat() -> None:
++    """Use MuJoCo's EGL context implementation under robosuite 1.5.
++
++    robosuite 1.5 ships its own EGL wrapper. In the current WSL/Linux setup it
++    can segfault inside ``eglCreateContext`` while MuJoCo's bundled
++    ``mujoco.egl.GLContext`` succeeds on the same device.
++    """
++    try:
++        from mujoco.egl import GLContext as MujocoEGLGLContext
++        from robosuite.renderers.context import egl_context
++    except Exception:
++        return
++
++    class RLinfEGLGLContext(MujocoEGLGLContext):
++        def __init__(self, max_width, max_height, device_id=0):
++            if (
++                os.environ.get("MUJOCO_EGL_DEVICE_ID") is None
++                and device_id is not None
++                and int(device_id) >= 0
++            ):
++                os.environ["MUJOCO_EGL_DEVICE_ID"] = str(device_id)
++            super().__init__(max_width=max_width, max_height=max_height)
++
++    egl_context.EGLGLContext = RLinfEGLGLContext
++
++
++_install_robosuite_single_arm_env_compat()
++_install_robosuite_controller_config_compat()
++_install_robosuite_egl_context_compat()
++
++
+ libero_type = get_libero_type()
+ 
+ if libero_type == "pro":
+@@ -57,17 +247,25 @@ elif libero_type == "plus":
+ else:
+     try:
+         from libero.libero.envs import OffScreenRenderEnv
+-    except ImportError:
++    except ModuleNotFoundError as standard_exc:
++        if standard_exc.name and not standard_exc.name.startswith("libero"):
++            raise
+         try:
+             from liberopro.liberopro.envs import OffScreenRenderEnv
+-        except ImportError:
++        except ModuleNotFoundError as pro_exc:
++            if pro_exc.name and not pro_exc.name.startswith("liberopro"):
++                raise
+             try:
+                 from liberoplus.liberoplus.envs import OffScreenRenderEnv
+-            except ImportError:
++            except ModuleNotFoundError as plus_exc:
++                if plus_exc.name and not plus_exc.name.startswith("liberoplus"):
++                    raise
+                 raise ImportError(
+                     "Could not import OffScreenRenderEnv from libero, liberopro, or liberoplus."
+                 )
+ 
++_install_libero_robot_model_compat()
++
+ 
+ gym_old_venv_step_type = tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]
+ gym_new_venv_step_type = tuple[
+@@ -76,6 +274,27 @@ gym_new_venv_step_type = tuple[
+ warnings.simplefilter("once", DeprecationWarning)
+ 
+ 
++def _seed_libero_env(env: Any, seed: Optional[int]) -> list[Optional[int]]:
++    """Seed LIBERO/robosuite envs across robosuite API versions."""
++    seed_fn = getattr(env, "seed", None)
++    if callable(seed_fn):
++        try:
++            result = seed_fn(seed)
++            return result if isinstance(result, list) else [seed]
++        except TypeError as exc:
++            if "not callable" not in str(exc):
++                raise
++
++    inner_env = getattr(env, "env", None)
++    inner_seed_fn = getattr(inner_env, "seed", None)
++    if callable(inner_seed_fn):
++        result = inner_seed_fn(seed)
++        return result if isinstance(result, list) else [seed]
++
++    np.random.seed(seed)
++    return [seed]
++
++
+ def _worker(
+     parent: connection.Connection,
+     p: connection.Connection,
+@@ -135,11 +354,7 @@ def _worker(
+             elif cmd == "render":
+                 p.send(env.render(**data) if hasattr(env, "render") else None)
+             elif cmd == "seed":
+-                if hasattr(env, "seed"):
+-                    p.send(env.seed(data))
+-                else:
+-                    env.reset(seed=data)
+-                    p.send(None)
++                p.send(_seed_libero_env(env, data))
+             elif cmd == "getattr":
+                 p.send(getattr(env, data) if hasattr(env, data) else None)
+             elif cmd == "setattr":
+@@ -157,7 +372,7 @@ def _worker(
+                 env.close()
+                 seed = data.pop("seed")
+                 env = OffScreenRenderEnv(**data)
+-                env.seed(seed)
++                _seed_libero_env(env, seed)
+                 p.send(None)
+             else:
+                 p.close()
+@@ -201,9 +416,28 @@ class ReconfigureSubprocEnv(SubprocVectorEnv):
+ 
+         BaseVectorEnv.__init__(self, env_fns, worker_fn, **kwargs)
+ 
++    def seed(
++        self,
++        seed: Optional[Union[int, list[int]]] = None,
++        id: Optional[Union[int, list[int], np.ndarray]] = None,
++    ) -> list[Optional[list[int]]]:
++        """Seed all or a selected subset of LIBERO subprocess envs."""
++        self._assert_is_not_closed()
++        env_ids = [int(env_id) for env_id in self._wrap_id(id)]
++        if seed is None:
++            seed_list = [seed] * len(env_ids)
++        elif isinstance(seed, int):
++            seed_list = [seed + i for i in range(len(env_ids))]
++        else:
++            seed_list = list(seed)
++        assert len(seed_list) == len(env_ids), (
++            f"seed list length {len(seed_list)} must match env ids {len(env_ids)}"
++        )
++        return [self.workers[i].seed(s) for i, s in zip(env_ids, seed_list)]
++
+     def reconfigure_env_fns(self, env_fns, id=None):
+         self._assert_is_not_closed()
+-        id = self._wrap_id(id)
++        id = [int(env_id) for env_id in self._wrap_id(id)]
+         if self.is_async:
+             self._assert_id(id)
+ 
+diff --git a/rlinf/envs/roboverse/roboverse_env.py b/rlinf/envs/roboverse/roboverse_env.py
+index 7ae0985..5989b39 100644
+--- a/rlinf/envs/roboverse/roboverse_env.py
++++ b/rlinf/envs/roboverse/roboverse_env.py
+@@ -15,7 +15,7 @@
+ import copy
+ from typing import Optional, Union
+ 
+-import gym
++import gymnasium as gym
+ import numpy as np
+ import torch
+ from metasim.task.registry import get_task_class
+diff --git a/rlinf/envs/utils.py b/rlinf/envs/utils.py
+index 41b7f79..8114f77 100644
+--- a/rlinf/envs/utils.py
++++ b/rlinf/envs/utils.py
+@@ -20,11 +20,6 @@ import numpy as np
+ import torch
+ from PIL import Image, ImageDraw, ImageFont
+ 
+-try:
+-    import tensorflow as tf
+-except ImportError:  # pragma: no cover
+-    tf = None
+-
+ 
+ def to_tensor(
+     array: Union[dict, torch.Tensor, np.ndarray, list, Any], device: str = "cpu"
+@@ -267,14 +262,21 @@ def put_info_on_image(
+     return put_text_on_image(image, lines)
+ 
+ 
++def _load_tensorflow():
++    try:
++        import tensorflow as tf
++    except ImportError as exc:  # pragma: no cover
++        raise ImportError("tensorflow is required for crop_and_resize") from exc
++    return tf
++
++
+ def crop_and_resize(image, crop_scale, batch_size):
+     """
+     Center-crops an image to have area `crop_scale` * (original image area), and then resizes back
+     to original size. We use the same logic seen in the `dlimp` RLDS datasets wrapper to avoid
+     distribution shift at test time.
+     """
+-    if tf is None:
+-        raise ImportError("tensorflow is required for crop_and_resize")
++    tf = _load_tensorflow()
+ 
+     assert image.shape.ndims == 3 or image.shape.ndims == 4
+     expanded_dims = False
+@@ -312,8 +314,7 @@ def crop_and_resize(image, crop_scale, batch_size):
+ 
+ 
+ def center_crop_image(image):
+-    if tf is None:
+-        raise ImportError("tensorflow is required for crop_and_resize")
++    tf = _load_tensorflow()
+ 
+     batch_size = 1
+     crop_scale = 0.9
+diff --git a/rlinf/envs/venv/venv.py b/rlinf/envs/venv/venv.py
+index f9c35f8..cb1c833 100644
+--- a/rlinf/envs/venv/venv.py
++++ b/rlinf/envs/venv/venv.py
+@@ -14,7 +14,7 @@
+ 
+ import cloudpickle
+ import ctypes
+-import gym
++import gymnasium as gym
+ import numpy as np
+ import warnings
+ import time
+diff --git a/rlinf/envs/wrappers/record_video.py b/rlinf/envs/wrappers/record_video.py
+index 804189c..0d748d5 100644
+--- a/rlinf/envs/wrappers/record_video.py
++++ b/rlinf/envs/wrappers/record_video.py
+@@ -105,6 +105,11 @@ class RecordVideo(gym.Wrapper):
+             return int(metadata["render_fps"])
+         return 30
+ 
++    def _video_cfg_get(self, key: str, default: Any = None) -> Any:
++        if hasattr(self.video_cfg, "get"):
++            return self.video_cfg.get(key, default)
++        return getattr(self.video_cfg, key, default)
++
+     def _to_numpy(self, value: Any) -> np.ndarray:
+         """Convert tensors/arrays to numpy."""
+         if torch is not None and isinstance(value, torch.Tensor):
+@@ -113,6 +118,73 @@ class RecordVideo(gym.Wrapper):
+             return value
+         return np.array(value)
+ 
++    def _prepare_video_frame(self, frame: np.ndarray) -> np.ndarray:
++        """Convert one frame to contiguous HWC uint8 RGB."""
++        frame = self._to_numpy(frame)
++        if frame.ndim == 2:
++            frame = frame[..., None]
++        elif (
++            frame.ndim == 3
++            and frame.shape[0] in (1, 3, 4)
++            and frame.shape[-1] not in (1, 3, 4)
++        ):
++            frame = np.transpose(frame, (1, 2, 0))
++
++        if frame.ndim != 3:
++            raise ValueError(f"Expected video frame with 2 or 3 dims, got {frame.shape}")
++
++        if frame.shape[-1] == 1:
++            frame = np.repeat(frame, 3, axis=-1)
++        elif frame.shape[-1] == 4:
++            frame = frame[..., :3]
++        elif frame.shape[-1] != 3:
++            raise ValueError(f"Expected 1, 3, or 4 channels, got {frame.shape}")
++
++        if frame.dtype != np.uint8:
++            if np.issubdtype(frame.dtype, np.floating):
++                finite_frame = frame[np.isfinite(frame)]
++                if (
++                    finite_frame.size > 0
++                    and finite_frame.min() >= 0
++                    and finite_frame.max() <= 1
++                ):
++                    frame = frame * 255.0
++            frame = np.nan_to_num(frame, nan=0.0, posinf=255.0, neginf=0.0)
++            frame = np.clip(frame, 0, 255).astype(np.uint8)
++
++        return np.ascontiguousarray(frame)
++
++    def _prepare_video_frames(self, frames: list[np.ndarray]) -> list[np.ndarray]:
++        """Normalize frames and pad to one even-sized canvas for ffmpeg."""
++        prepared = [self._prepare_video_frame(frame) for frame in frames]
++        if not prepared:
++            return []
++
++        max_h = max(frame.shape[0] for frame in prepared)
++        max_w = max(frame.shape[1] for frame in prepared)
++        target_h = max_h + (max_h % 2)
++        target_w = max_w + (max_w % 2)
++
++        normalized = []
++        for frame in prepared:
++            h, w = frame.shape[:2]
++            if h == target_h and w == target_w:
++                normalized.append(frame)
++                continue
++            canvas = np.zeros((target_h, target_w, 3), dtype=np.uint8)
++            canvas[:h, :w] = frame
++            normalized.append(canvas)
++        return normalized
++
++    def _describe_video_frames(self, frames: list[np.ndarray]) -> str:
++        descriptions = []
++        for frame in frames[:5]:
++            shape = getattr(frame, "shape", None)
++            dtype = getattr(frame, "dtype", None)
++            descriptions.append(f"shape={shape}, dtype={dtype}")
++        suffix = "" if len(frames) <= 5 else f", ... total={len(frames)}"
++        return "; ".join(descriptions) + suffix
++
+     def _get_image_from_dict(self, obs: dict) -> Optional[Any]:
+         """Pick the best image field from an observation dict."""
+         if hasattr(self.env, "capture_image"):
+@@ -447,12 +519,25 @@ class RecordVideo(gym.Wrapper):
+             output_dir = os.path.join(output_dir, f"{video_sub_dir}")
+ 
+         os.makedirs(output_dir, exist_ok=True)
+-        mp4_path = os.path.join(output_dir, f"{self.video_cnt}.mp4")
++        mp4_path = self._get_unique_video_path(output_dir, self.video_cnt)
+         frames = list(self.render_images)
+         self.render_images = []
+         self.video_cnt += 1
+         self._submit_save(frames, mp4_path)
+ 
++    def _get_unique_video_path(self, output_dir: str, video_cnt: int) -> str:
++        """Return a non-existing mp4 path so repeated runs keep their videos."""
++        mp4_path = os.path.join(output_dir, f"{video_cnt}.mp4")
++        if not os.path.exists(mp4_path):
++            return mp4_path
++
++        suffix = 1
++        while True:
++            mp4_path = os.path.join(output_dir, f"{video_cnt}_{suffix}.mp4")
++            if not os.path.exists(mp4_path):
++                return mp4_path
++            suffix += 1
++
+     def _submit_save(self, frames: list[np.ndarray], mp4_path: str) -> None:
+         """Submit a background job to save the video."""
+         self._prune_futures()
+@@ -463,14 +548,29 @@ class RecordVideo(gym.Wrapper):
+         """Save frames to disk (runs in background)."""
+         video_writer = None
+         try:
+-            video_writer = imageio.get_writer(mp4_path, fps=self._fps)
++            frames = self._prepare_video_frames(frames)
++            if not frames:
++                return
++            video_writer = imageio.get_writer(
++                mp4_path,
++                fps=self._fps,
++                codec=self._video_cfg_get("codec", "libx264"),
++                pixelformat=self._video_cfg_get("pixelformat", "yuv420p"),
++                macro_block_size=int(self._video_cfg_get("macro_block_size", 1)),
++            )
+             for img in frames:
+                 video_writer.append_data(img)
+         except Exception as exc:
+-            warnings.warn(f"Failed to save video {mp4_path}: {exc}")
++            warnings.warn(
++                f"Failed to save video {mp4_path}: {exc}. "
++                f"Frame diagnostics: {self._describe_video_frames(frames)}"
++            )
+         finally:
+             if video_writer is not None:
+-                video_writer.close()
++                try:
++                    video_writer.close()
++                except Exception as exc:
++                    warnings.warn(f"Failed to close video writer for {mp4_path}: {exc}")
+ 
+     def _prune_futures(self) -> None:
+         """Remove finished futures to avoid unbounded growth."""
+diff --git a/rlinf/hybrid_engines/fsdp/fsdp_model_manager.py b/rlinf/hybrid_engines/fsdp/fsdp_model_manager.py
+index 5bb6b45..245966b 100644
+--- a/rlinf/hybrid_engines/fsdp/fsdp_model_manager.py
++++ b/rlinf/hybrid_engines/fsdp/fsdp_model_manager.py
+@@ -23,7 +23,11 @@ from torch.distributed.fsdp.sharded_grad_scaler import ShardedGradScaler
+ from torch.distributed.tensor import DTensor
+ from torch.optim import Optimizer
+ from torch.optim.lr_scheduler import LRScheduler
+-from transformers import AutoConfig, AutoModelForCausalLM, AutoModelForVision2Seq
++from transformers import AutoConfig, AutoModelForCausalLM
++try:
++    from transformers import AutoModelForVision2Seq
++except ImportError:
++    from transformers import AutoModelForImageTextToText as AutoModelForVision2Seq
+ 
+ from rlinf.config import SupportedModel, torch_dtype_from_precision
+ from rlinf.data.tokenizers import hf_tokenizer
+diff --git a/rlinf/models/embodiment/openpi/openpi_action_model.py b/rlinf/models/embodiment/openpi/openpi_action_model.py
+index 42931ee..34e3a5d 100644
+--- a/rlinf/models/embodiment/openpi/openpi_action_model.py
++++ b/rlinf/models/embodiment/openpi/openpi_action_model.py
+@@ -97,20 +97,12 @@ class OpenPi0ForRLActionPrediction(PI0Pytorch, BasePolicy):
+ 
+     @property
+     def _no_split_modules(self) -> list[str]:
+-        if self.config.train_expert_only:
+-            no_split_modules = [
+-                "GemmaDecoderLayer",
+-                "SiglipVisionEmbeddings",
+-                "GemmaRMSNorm",
+-                "GemmaRotaryEmbedding",
+-            ]
+-        else:
+-            no_split_modules = [
+-                "GemmaMLP",
+-                "SiglipVisionEmbeddings",
+-                "GemmaRMSNorm",
+-                "GemmaRotaryEmbedding",
+-            ]
++        no_split_modules = [
++            "GemmaMLP",
++            "SiglipVisionEmbeddings",
++            "GemmaRMSNorm",
++            "GemmaRotaryEmbedding",
++        ]
+         if self.config.noise_method == "flow_noise":
+             no_split_modules.append("ExploreNoiseNet")
+         return no_split_modules
+@@ -128,6 +120,10 @@ class OpenPi0ForRLActionPrediction(PI0Pytorch, BasePolicy):
+             # --pi05 only--
+             "time_mlp_in",
+             "time_mlp_out",
++            "q_proj",
++            "k_proj",
++            "v_proj",
++            "o_proj",
+         ]
+ 
+     def __init__(
+@@ -326,12 +322,29 @@ class OpenPi0ForRLActionPrediction(PI0Pytorch, BasePolicy):
+             raise NotImplementedError
+ 
+     def sft_forward(self, data, **kwargs):
+-        if hasattr(self, "gradient_checkpointing_disable"):
+-            self.gradient_checkpointing_disable()
++        self._disable_gradient_checkpointing_silently()
+         observation = data["observation"]
+         actions = data["actions"]
+         return super().forward(observation, actions)
+ 
++    def _disable_gradient_checkpointing_silently(self) -> None:
++        self.gradient_checkpointing_enabled = False
++        paligemma_with_expert = getattr(self, "paligemma_with_expert", None)
++        if paligemma_with_expert is None:
++            return
++
++        paligemma = getattr(paligemma_with_expert, "paligemma", None)
++        modules = [
++            getattr(paligemma_with_expert, "language_model", None),
++            getattr(paligemma_with_expert, "vision_tower", None),
++            getattr(paligemma, "language_model", None),
++            getattr(paligemma, "vision_tower", None),
++            getattr(getattr(paligemma_with_expert, "gemma_expert", None), "model", None),
++        ]
++        for module in modules:
++            if module is not None and hasattr(module, "gradient_checkpointing"):
++                module.gradient_checkpointing = False
++
+     def prepare_dagger_sft_batch(self, batch):
+         """Prepare replay-buffer samples for DAgger SFT updates."""
+         device = next(self.parameters()).device
+diff --git a/rlinf/models/embodiment/openpi_cfg/openpi_cfg_action_model.py b/rlinf/models/embodiment/openpi_cfg/openpi_cfg_action_model.py
+index 60ddf9d..95e3694 100644
+--- a/rlinf/models/embodiment/openpi_cfg/openpi_cfg_action_model.py
++++ b/rlinf/models/embodiment/openpi_cfg/openpi_cfg_action_model.py
+@@ -199,20 +199,12 @@ class OpenPi0ForCFGActionPrediction(BasePolicy, PI0Pytorch):
+ 
+     @property
+     def _no_split_modules(self) -> list[str]:
+-        if self.config.train_expert_only:
+-            no_split_modules = [
+-                "GemmaDecoderLayer",
+-                "SiglipVisionEmbeddings",
+-                "GemmaRMSNorm",
+-                "GemmaRotaryEmbedding",
+-            ]
+-        else:
+-            no_split_modules = [
+-                "GemmaMLP",
+-                "SiglipVisionEmbeddings",
+-                "GemmaRMSNorm",
+-                "GemmaRotaryEmbedding",
+-            ]
++        no_split_modules = [
++            "GemmaMLP",
++            "SiglipVisionEmbeddings",
++            "GemmaRMSNorm",
++            "GemmaRotaryEmbedding",
++        ]
+         if getattr(self.config, "noise_method", None) == "flow_noise":
+             no_split_modules.append("ExploreNoiseNet")
+         return no_split_modules
+@@ -230,6 +222,10 @@ class OpenPi0ForCFGActionPrediction(BasePolicy, PI0Pytorch):
+             # --pi05 only--
+             "time_mlp_in",
+             "time_mlp_out",
++            "q_proj",
++            "k_proj",
++            "v_proj",
++            "o_proj",
+         ]
+ 
+     def __init__(
+diff --git a/rlinf/models/embodiment/openvla_oft/official/__init__.py b/rlinf/models/embodiment/openvla_oft/official/__init__.py
+index a397e5a..7ab8fd4 100644
+--- a/rlinf/models/embodiment/openvla_oft/official/__init__.py
++++ b/rlinf/models/embodiment/openvla_oft/official/__init__.py
+@@ -12,10 +12,44 @@
+ # See the License for the specific language governing permissions and
+ # limitations under the License.
+ 
++import json
++from collections import defaultdict
++from pathlib import Path
++
+ import torch
+ from omegaconf import DictConfig
+ 
+ 
++def _load_prismatic_non_lm_weights(model: torch.nn.Module, model_path: str) -> None:
++    """Reload Prismatic vision/projector weights for newer Transformers loaders."""
++    model_dir = Path(model_path)
++    index_path = model_dir / "model.safetensors.index.json"
++    if not index_path.is_file():
++        return
++
++    with index_path.open("r") as f:
++        weight_map = json.load(f).get("weight_map", {})
++
++    prefixes = ("projector.", "vision_backbone.")
++    grouped_keys: dict[str, list[str]] = defaultdict(list)
++    model_keys = set(model.state_dict().keys())
++    for key, shard_name in weight_map.items():
++        if key.startswith(prefixes) and key in model_keys:
++            grouped_keys[shard_name].append(key)
++
++    if not grouped_keys:
++        return
++
++    from safetensors import safe_open
++
++    for shard_name, keys in grouped_keys.items():
++        state_dict = {}
++        with safe_open(model_dir / shard_name, framework="pt", device="cpu") as shard:
++            for key in keys:
++                state_dict[key] = shard.get_tensor(key)
++        model.load_state_dict(state_dict, strict=False)
++
++
+ def get_model(cfg: DictConfig, torch_dtype=torch.bfloat16):
+     """
+     Load and initialize the VLA model from checkpoint.
+@@ -35,9 +69,12 @@ def get_model(cfg: DictConfig, torch_dtype=torch.bfloat16):
+     from transformers import (
+         AutoConfig,
+         AutoImageProcessor,
+-        AutoModelForVision2Seq,
+         AutoProcessor,
+     )
++    try:
++        from transformers import AutoModelForVision2Seq
++    except ImportError:
++        from transformers import AutoModelForImageTextToText as AutoModelForVision2Seq
+ 
+     from rlinf.models.embodiment.openvla_oft.official.openvla_oft_action_model import (
+         OpenVLAOFTForRLActionPrediction,
+@@ -47,7 +84,6 @@ def get_model(cfg: DictConfig, torch_dtype=torch.bfloat16):
+         apply_film_to_vla,
+         load_dataset_stats,
+     )
+-
+     AutoConfig.register("openvla", OpenVLAOFTRLConfig)
+     AutoImageProcessor.register(OpenVLAOFTRLConfig, PrismaticImageProcessor)
+     AutoProcessor.register(OpenVLAOFTRLConfig, PrismaticProcessor)
+@@ -80,6 +116,9 @@ def get_model(cfg: DictConfig, torch_dtype=torch.bfloat16):
+     for key, val in custom_params.items():
+         setattr(model_config, key, val)
+ 
++    if cfg.get("attn_implementation", None) is not None:
++        model_config._attn_implementation = cfg.attn_implementation
++
+     # Load the model with the updated config
+     vla = OpenVLAOFTForRLActionPrediction.from_pretrained(
+         cfg.model_path,
+@@ -98,6 +137,7 @@ def get_model(cfg: DictConfig, torch_dtype=torch.bfloat16):
+ 
+     # Set number of images in model input
+     vla.vision_backbone.set_num_images_in_input(cfg.num_images_in_input)
++    _load_prismatic_non_lm_weights(vla, cfg.model_path)
+ 
+     # Load dataset stats for action normalization
+     norm_stats = load_dataset_stats(cfg)
+diff --git a/rlinf/models/embodiment/openvla_oft/official/openvla_oft_action_model.py b/rlinf/models/embodiment/openvla_oft/official/openvla_oft_action_model.py
+index b7d861a..6a27180 100644
+--- a/rlinf/models/embodiment/openvla_oft/official/openvla_oft_action_model.py
++++ b/rlinf/models/embodiment/openvla_oft/official/openvla_oft_action_model.py
+@@ -69,6 +69,9 @@ class OpenVLAOFTRLConfig(OpenVLAConfig):
+ 
+ class OpenVLAOFTForRLActionPrediction(OpenVLAOFTForActionPrediction, BasePolicy):
+     config_class = OpenVLAOFTRLConfig
++    _supports_sdpa = True
++    _supports_flash_attn = True
++    _supports_flash_attn_2 = True
+ 
+     def __init__(
+         self,
+diff --git a/rlinf/models/embodiment/openvla_oft/rlinf/__init__.py b/rlinf/models/embodiment/openvla_oft/rlinf/__init__.py
+index 06750bd..4ffbacc 100644
+--- a/rlinf/models/embodiment/openvla_oft/rlinf/__init__.py
++++ b/rlinf/models/embodiment/openvla_oft/rlinf/__init__.py
+@@ -14,6 +14,8 @@
+ 
+ import json
+ import os
++from collections import defaultdict
++from pathlib import Path
+ 
+ import torch
+ from omegaconf import DictConfig
+@@ -25,6 +27,74 @@ from transformers import (
+ )
+ 
+ 
++def _load_prismatic_non_lm_weights(model: torch.nn.Module, model_path: str) -> None:
++    """Reload Prismatic vision/projector weights for newer Transformers loaders.
++
++    Transformers 5 can instantiate the custom Prismatic model but may leave
++    root-level non-language modules at initialization values while still loading
++    ``language_model.*`` correctly. The official RLinf stack loads these keys
++    from the checkpoint, so explicitly restore them here.
++    """
++    model_dir = Path(model_path)
++    index_path = model_dir / "model.safetensors.index.json"
++    if not index_path.is_file():
++        return
++
++    with index_path.open("r") as f:
++        weight_map = json.load(f).get("weight_map", {})
++
++    prefixes = ("projector.", "vision_backbone.")
++    grouped_keys: dict[str, list[str]] = defaultdict(list)
++    model_keys = set(model.state_dict().keys())
++    for key, shard_name in weight_map.items():
++        if key.startswith(prefixes) and key in model_keys:
++            grouped_keys[shard_name].append(key)
++
++    if not grouped_keys:
++        return
++
++    from safetensors import safe_open
++
++    for shard_name, keys in grouped_keys.items():
++        shard_path = model_dir / shard_name
++        state_dict = {}
++        with safe_open(shard_path, framework="pt", device="cpu") as shard:
++            for key in keys:
++                state_dict[key] = shard.get_tensor(key)
++        model.load_state_dict(state_dict, strict=False)
++
++
++def _resolve_lora_path(cfg: DictConfig) -> str | None:
++    lora_path = cfg.get("lora_path", None)
++    if lora_path:
++        lora_path = os.path.expanduser(str(lora_path))
++    elif cfg.get("is_lora", False):
++        lora_path = os.path.join(cfg.model_path, "lora_adapter")
++    else:
++        return None
++
++    if not os.path.isdir(lora_path):
++        raise FileNotFoundError(
++            f"OpenVLA-OFT LoRA path does not exist: {lora_path}. "
++            "Set actor.model.lora_path or place the adapter under "
++            "<model_path>/lora_adapter."
++        )
++    return lora_path
++
++
++def _maybe_load_lora_adapter(model, cfg: DictConfig):
++    lora_path = _resolve_lora_path(cfg)
++    if lora_path is None:
++        return model
++
++    from peft import PeftModel
++
++    model = PeftModel.from_pretrained(model, lora_path, is_trainable=False)
++    if cfg.get("merge_lora", True):
++        model = model.merge_and_unload()
++    return model
++
++
+ def get_model_config_and_input_processor(cfg: DictConfig):
+     from prismatic.extern.hf.configuration_prismatic import (
+         OpenVLAConfig as OpenVLAOFTConfig,
+@@ -86,20 +156,27 @@ def get_model(cfg: DictConfig, torch_dtype=torch.bfloat16):
+         for key, val in override_config_kwargs.items():
+             setattr(actor_model_config, key, val)
+ 
++    from_pretrained_kwargs = {}
++    if cfg.get("attn_implementation", None) is not None:
++        actor_model_config._attn_implementation = cfg.attn_implementation
++        from_pretrained_kwargs["attn_implementation"] = cfg.attn_implementation
++
+     model = OpenVLAOFTForRLActionPrediction.from_pretrained(
+         pretrained_model_name_or_path=cfg.model_path,
+         torch_dtype=torch_dtype,
+-        # attn_implementation="flash_attention_2",
+         config=actor_model_config,
+         action_dim=cfg.action_dim,
+         num_action_chunks=cfg.num_action_chunks,
+         trust_remote_code=True,
+         add_value_head=cfg.add_value_head,
+         max_prompt_length=cfg.max_prompt_length,
++        **from_pretrained_kwargs,
+     )
+ 
+     # oft add
+     model.vision_backbone.set_num_images_in_input(cfg.get("num_images_in_input", 1))
++    _load_prismatic_non_lm_weights(model, cfg.model_path)
++    model = _maybe_load_lora_adapter(model, cfg)
+ 
+     model.to(torch_dtype)
+ 
+diff --git a/rlinf/models/embodiment/openvla_oft/rlinf/openvla_oft_action_model.py b/rlinf/models/embodiment/openvla_oft/rlinf/openvla_oft_action_model.py
+index 80589f6..ebc8f44 100644
+--- a/rlinf/models/embodiment/openvla_oft/rlinf/openvla_oft_action_model.py
++++ b/rlinf/models/embodiment/openvla_oft/rlinf/openvla_oft_action_model.py
+@@ -39,6 +39,10 @@ from rlinf.utils.utils import (
+ 
+ 
+ class OpenVLAOFTForRLActionPrediction(OpenVLAOFTForActionPrediction, BasePolicy):
++    _supports_sdpa = True
++    _supports_flash_attn = True
++    _supports_flash_attn_2 = True
++
+     def __init__(
+         self,
+         config: OpenVLAOFTConfig,
+@@ -350,6 +354,13 @@ class OpenVLAOFTForRLActionPrediction(OpenVLAOFTForActionPrediction, BasePolicy)
+         logits_tensor[..., : self.vocab_size - self.config.n_action_bins] = -torch.inf
+         logits_tensor[..., self.vocab_size :] = -torch.inf
+ 
++        # RAAG guided decoding: optional caller-supplied additive bias over the action-bin logits
++        # ([B, act, <=vocab] tensor; None = byte-identical to upstream RLinf behavior).
++        _lb = kwargs.get("logit_bias")
++        if _lb is not None:
++            _lb = torch.as_tensor(_lb, device=logits_tensor.device, dtype=logits_tensor.dtype)
++            logits_tensor[..., : _lb.shape[-1]] = logits_tensor[..., : _lb.shape[-1]] + _lb
++
+         if do_sample:
+             processed_logits_tensor = logits_tensor / kwargs["temperature"]
+             top_k = min(
+@@ -460,9 +471,145 @@ class OpenVLAOFTForRLActionPrediction(OpenVLAOFTForActionPrediction, BasePolicy)
+     def forward(self, forward_type=ForwardType.DEFAULT, **kwargs):
+         if forward_type == ForwardType.DEFAULT:
+             return self.default_forward(**kwargs)
++        elif forward_type == ForwardType.SFT:
++            return self.sft_forward(**kwargs)
+         else:
+             raise NotImplementedError
+ 
++    def sft_forward(self, data: dict, **kwargs):
++        """Supervised action-token cross-entropy loss (LeRobot-backed SFT).
++
++        Consumes the batch produced by
++        ``rlinf.models.embodiment.openvla_oft.sft_builder``:
++            data["observation"] = env_obs {main_images, wrist_images, states,
++                                           task_descriptions}
++            data["actions"]     = (B, num_action_chunks, action_dim) float
++
++        It reuses the same input-building + multimodal forward as
++        ``predict_action_batch`` (no sampling), extracts the action-position
++        logits, masks the non-action vocab, and computes CE against the
++        discretized ground-truth action tokens.
++
++        .. warning::
++            RUNTIME-VALIDATION-REQUIRED. The pure action→token discretization
++            (``discretize_actions_to_tokens``) is unit-tested on CPU, but the
++            end-to-end forward (token positions, proprio offset, masking) has
++            not been executed on a GPU in this repo. Validate before trusting
++            the loss curve.
++        """
++        from rlinf.models.embodiment.openvla_oft.sft_builder import (
++            discretize_actions_to_tokens,
++        )
++
++        env_obs = data["observation"]
++        actions = data["actions"]
++
++        device = next(self.parameters()).device
++        precision = next(self.parameters()).dtype
++
++        task_descriptions = [
++            f"In: What action should the robot take to {t.lower()}?\nOut: "
++            for t in env_obs["task_descriptions"]
++        ]
++        main_images = env_obs["main_images"]
++        if main_images.ndim == 4:
++            main_images = main_images.unsqueeze(1)
++        all_images = [main_images.permute(0, 1, 4, 2, 3)]  # [B,1,H,W,C]->[B,1,C,H,W]
++        if self.vision_backbone.get_num_images_in_input() > 1:
++            wrist = env_obs["wrist_images"]
++            if wrist.ndim == 4:
++                wrist = wrist.unsqueeze(1)
++            wrist = wrist.permute(0, 1, 4, 2, 3)
++            all_images.extend([wrist[:, i] for i in range(wrist.shape[1])])
++
++        max_length = self.max_prompt_length
++        primary_image = all_images.pop(0)
++        inputs = self.input_processor(
++            text=task_descriptions,
++            images={"images": primary_image},
++            proprio_states=env_obs["states"],
++            padding="max_length",
++            max_length=max_length,
++        )
++        if all_images:
++            all_wrist_inputs = [
++                self.input_processor(
++                    text=task_descriptions,
++                    images={"images": wrist_image.unsqueeze(1)},
++                    proprio_states=env_obs["states"],
++                    padding="max_length",
++                    max_length=max_length,
++                )
++                for wrist_image in all_images
++            ]
++            inputs["pixel_values"] = torch.cat(
++                [inputs["pixel_values"]]
++                + [wi["pixel_values"] for wi in all_wrist_inputs],
++                dim=1,
++            )
++
++        input_ids = inputs["input_ids"].to(device=device, dtype=torch.long)
++        attention_mask = inputs["attention_mask"].to(device=device, dtype=torch.bool)
++        pixel_values = inputs["pixel_values"].to(device=device, dtype=precision)
++        B, N, C, H, W = pixel_values.shape
++        pixel_values = pixel_values.reshape(B, N * C, H, W)
++
++        n_prompt_tokens = input_ids.shape[-1] - 1
++        n_patches = (
++            self.vision_backbone.get_num_patches()
++            * self.vision_backbone.get_num_images_in_input()
++        )
++
++        input_ids, attention_mask = self._prepare_input_for_action_prediction(
++            input_ids, attention_mask
++        )
++        mm_embeddings, mm_attention_mask = self._build_embedding(
++            input_ids, attention_mask, pixel_values
++        )
++        multimodal_position_ids = mm_attention_mask.cumsum(dim=1) - 1
++        outputs = self.language_model(
++            input_ids=None,
++            attention_mask=mm_attention_mask,
++            position_ids=multimodal_position_ids,
++            past_key_values=None,
++            inputs_embeds=mm_embeddings,
++            labels=None,
++            use_cache=None,
++            output_attentions=False,
++            output_hidden_states=False,
++            return_dict=True,
++        )
++
++        n_act = self.action_dim * self.num_action_chunks
++        action_logits = outputs.logits[
++            :, n_patches + n_prompt_tokens : n_patches + n_prompt_tokens + n_act, :
++        ].float()
++        # keep only the action-bin sub-vocab active (same masking as RL path)
++        action_logits[..., : self.vocab_size - self.config.n_action_bins] = -torch.inf
++        action_logits[..., self.vocab_size :] = -torch.inf
++
++        # (B, num_action_chunks, action_dim) → (B, action_dim * num_action_chunks),
++        # the flat order the action-token positions are laid out in.
++        gt_actions = (
++            actions.reshape(B, self.num_action_chunks, self.action_dim)
++            .reshape(B, n_act)
++            .detach()
++            .cpu()
++            .numpy()
++        )
++        target_tokens = discretize_actions_to_tokens(
++            gt_actions,
++            min_action=self.min_action,
++            max_action=self.max_action,
++            n_bins=self.config.n_action_bins,
++            vocab_size=self.vocab_size,
++        )
++        target = torch.as_tensor(target_tokens, device=device, dtype=torch.long)
++
++        logprobs = compute_logprobs_from_logits(logits=action_logits, target=target)
++        loss = -logprobs.mean()
++        return loss
++
+     def default_forward(
+         self,
+         input_ids: torch.LongTensor = None,
+diff --git a/rlinf/models/embodiment/openvla_oft/sft_builder.py b/rlinf/models/embodiment/openvla_oft/sft_builder.py
+new file mode 100644
+index 0000000..ab9955b
+--- /dev/null
++++ b/rlinf/models/embodiment/openvla_oft/sft_builder.py
+@@ -0,0 +1,261 @@
++# Copyright 2025 The RLinf Authors.
++#
++# Licensed under the Apache License, Version 2.0 (the "License");
++# you may not use this file except in compliance with the License.
++# You may obtain a copy of the License at
++#
++#     https://www.apache.org/licenses/LICENSE-2.0
++#
++# Unless required by applicable law or agreed to in writing, software
++# distributed under the License is distributed on an "AS IS" BASIS,
++# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++# See the License for the specific language governing permissions and
++# limitations under the License.
++
++"""Non-RLDS (LeRobot-backed) SFT data pipeline for openvla-oft.
++
++This ports openvla-oft's LoRA/SFT fine-tuning into RLinf without RLDS: it reads
++a LeRobot v2 dataset (the same `physical-intelligence/libero`, `failrec_only`,
++or `libero_plus_failrec` repos used by the openpi path) and yields batches in
++the ``env_obs`` layout the openvla-oft action model already consumes for
++inference (``main_images`` / ``wrist_images`` / ``states`` / ``task_descriptions``)
++plus ground-truth ``actions``.
++
++The action→token discretization (:func:`discretize_actions_to_tokens`) is a
++pure function that mirrors the model's inference inverse
++(``discretized = vocab_size - token``; ``normalized = bin_centers[discretized-1]``),
++so it is unit-tested on CPU. The model-side SFT forward (CE loss over action
++token positions) is implemented separately on the action model and is
++RUNTIME-VALIDATION-REQUIRED (needs a GPU).
++"""
++
++from __future__ import annotations
++
++from typing import Any
++
++import numpy as np
++import torch
++
++
++# --------------------------------------------------------------------------- #
++# Action discretization (pure; unit-tested)
++# --------------------------------------------------------------------------- #
++
++
++def discretize_actions_to_tokens(
++    actions: np.ndarray,
++    *,
++    min_action: np.ndarray,
++    max_action: np.ndarray,
++    n_bins: int,
++    vocab_size: int,
++) -> np.ndarray:
++    """Map continuous actions to openvla-oft action-token ids.
++
++    Matches the model's inference inverse used in
++    ``OpenVLAOFTActionModel._discrete_prediction``:
++
++        discretized = vocab_size - token_id
++        bin_index   = clip(discretized - 1, 0, n_bins - 1)
++        normalized  = bin_centers[bin_index]
++
++    So the forward (action → token) is:
++
++        normalized  = clip(2 * (a - lo) / (hi - lo) - 1, -1, 1)
++        bin_index   = digitize(normalized, bins[1:-1])          # in [0, n_bins-1]
++        token_id    = vocab_size - (bin_index + 1)
++
++    Args:
++        actions: ``(..., action_dim)`` continuous actions.
++        min_action / max_action: per-dim q01 / q99 normalization bounds.
++        n_bins: number of action bins (``n_action_bins``); there are
++            ``n_bins`` centers and ``n_bins + 1`` edges.
++        vocab_size: tokenizer vocab size used for the ``vocab_size - bin`` map.
++
++    Returns:
++        Integer token ids, same leading shape as ``actions``.
++    """
++    actions = np.asarray(actions, dtype=np.float64)
++    lo = np.asarray(min_action, dtype=np.float64)
++    hi = np.asarray(max_action, dtype=np.float64)
++    span = np.where((hi - lo) > 1e-8, hi - lo, 1.0)
++
++    normalized = 2.0 * (actions - lo) / span - 1.0
++    normalized = np.clip(normalized, -1.0, 1.0)
++
++    bins = np.linspace(-1.0, 1.0, n_bins)            # matches model: linspace(-1,1,n_bins)
++    # digitize against interior edges → bin index in [0, n_bins-1]
++    bin_index = np.digitize(normalized, bins[1:-1])
++    bin_index = np.clip(bin_index, 0, n_bins - 1)
++    return (int(vocab_size) - (bin_index + 1)).astype(np.int64)
++
++
++# --------------------------------------------------------------------------- #
++# LeRobot-backed SFT dataset
++# --------------------------------------------------------------------------- #
++
++
++class OpenVLAOFTLeRobotSFTDataset(torch.utils.data.Dataset):
++    """Yield ``(observation, actions)`` samples from a LeRobot v2 repo.
++
++    ``observation`` is the env_obs dict the openvla-oft action model accepts:
++        - ``main_images``: ``(H, W, 3)`` uint8
++        - ``wrist_images``: ``(H, W, 3)`` uint8 (zeros when the repo has none)
++        - ``states``: ``(state_dim,)`` float32
++        - ``task_descriptions``: str
++    ``actions``: ``(num_action_chunks, action_dim)`` float32.
++
++    Reads via ``lerobot.common.datasets.LeRobotDataset`` (so action chunking
++    uses ``delta_timestamps``) and resolves ``repo_id`` under ``HF_LEROBOT_HOME``,
++    exactly like the openpi path. Heavy imports are delayed to keep importing
++    this module cheap.
++    """
++
++    def __init__(
++        self,
++        repo_id: str,
++        *,
++        num_action_chunks: int,
++        root: str | None = None,
++        image_key: str = "image",
++        wrist_image_key: str | None = "wrist_image",
++        state_key: str = "state",
++        action_key: str = "actions",
++    ):
++        from lerobot.common.datasets.lerobot_dataset import (  # noqa: PLC0415
++            LeRobotDataset,
++            LeRobotDatasetMetadata,
++        )
++
++        self.num_action_chunks = int(num_action_chunks)
++        self.image_key = image_key
++        self.wrist_image_key = wrist_image_key
++        self.state_key = state_key
++        self.action_key = action_key
++
++        meta = LeRobotDatasetMetadata(repo_id, root=root)
++        fps = meta.fps
++        delta_timestamps = {
++            action_key: [t / fps for t in range(self.num_action_chunks)]
++        }
++        self.ds = LeRobotDataset(repo_id, root=root, delta_timestamps=delta_timestamps)
++        self.tasks = meta.tasks
++
++    def __len__(self) -> int:
++        return len(self.ds)
++
++    def _task_text(self, item: dict) -> str:
++        # LeRobot exposes the task string directly on the item in recent
++        # versions; fall back to the task_index → tasks lookup.
++        if "task" in item and isinstance(item["task"], str):
++            return item["task"]
++        ti = item.get("task_index")
++        ti = int(ti) if ti is not None else 0
++        try:
++            return str(self.tasks[ti])
++        except Exception:
++            return ""
++
++    @staticmethod
++    def _to_hwc_uint8(img: torch.Tensor | np.ndarray) -> np.ndarray:
++        arr = img.detach().cpu().numpy() if torch.is_tensor(img) else np.asarray(img)
++        if arr.ndim == 3 and arr.shape[0] in (1, 3) and arr.shape[2] not in (1, 3):
++            arr = np.transpose(arr, (1, 2, 0))  # CHW → HWC
++        if arr.dtype != np.uint8:
++            # LeRobot returns float images in [0, 1]
++            arr = np.clip(arr * 255.0 if arr.max() <= 1.0 + 1e-6 else arr, 0, 255).astype(
++                np.uint8
++            )
++        return arr
++
++    def __getitem__(self, idx: int) -> tuple[dict[str, Any], np.ndarray]:
++        item = self.ds[int(idx)]
++        main = self._to_hwc_uint8(item[self.image_key])
++        if self.wrist_image_key and self.wrist_image_key in item:
++            wrist = self._to_hwc_uint8(item[self.wrist_image_key])
++        else:
++            wrist = np.zeros_like(main)
++
++        state = np.asarray(
++            item[self.state_key].detach().cpu().numpy()
++            if torch.is_tensor(item[self.state_key])
++            else item[self.state_key],
++            dtype=np.float32,
++        ).reshape(-1)
++
++        act = item[self.action_key]
++        act = act.detach().cpu().numpy() if torch.is_tensor(act) else np.asarray(act)
++        act = np.asarray(act, dtype=np.float32).reshape(self.num_action_chunks, -1)
++
++        observation = {
++            "main_images": main,
++            "wrist_images": wrist,
++            "states": state,
++            "task_descriptions": self._task_text(item),
++        }
++        return observation, act
++
++
++def collate_openvla_sft(
++    batch: list[tuple[dict[str, Any], np.ndarray]],
++) -> tuple[dict[str, Any], torch.Tensor]:
++    """Collate ``(observation, actions)`` samples into the model's batch layout.
++
++    Images are stacked to ``(B, H, W, C)`` uint8, states to ``(B, state_dim)``,
++    task_descriptions to a list[str], and actions to
++    ``(B, num_action_chunks, action_dim)`` float32 — matching what the
++    openvla-oft action model's ``env_obs`` input-building expects.
++    """
++    obs_list, act_list = zip(*batch, strict=True)
++    observation = {
++        "main_images": torch.from_numpy(
++            np.stack([o["main_images"] for o in obs_list], axis=0)
++        ),
++        "wrist_images": torch.from_numpy(
++            np.stack([o["wrist_images"] for o in obs_list], axis=0)
++        ),
++        "states": torch.from_numpy(
++            np.stack([o["states"] for o in obs_list], axis=0)
++        ).float(),
++        "task_descriptions": [o["task_descriptions"] for o in obs_list],
++    }
++    actions = torch.from_numpy(np.stack(act_list, axis=0)).float()
++    return observation, actions
++
++
++def build_openvla_oft_sft_dataloader(cfg, world_size: int, rank: int, data_paths):
++    """Build the openvla-oft SFT dataloader from an RLinf SFT config.
++
++    Mirrors the lingbot/dreamzero builders' signature so it can be called from
++    ``FSDPVlaSftWorker.build_dataloader``. ``data.train_data_paths`` is used as
++    the LeRobot root (HF_LEROBOT_HOME) and ``data.repo_id`` selects the repo.
++    """
++    from torch.utils.data import DataLoader
++    from torch.utils.data.distributed import DistributedSampler
++
++    repo_id = cfg.data.get("repo_id", "physical-intelligence/libero")
++    root = cfg.data.get("train_data_paths", None)
++    num_action_chunks = int(cfg.actor.model.num_action_chunks)
++    micro_bs = int(cfg.actor.micro_batch_size)
++    num_workers = int(cfg.data.get("num_workers", 0))
++
++    dataset = OpenVLAOFTLeRobotSFTDataset(
++        repo_id,
++        num_action_chunks=num_action_chunks,
++        root=root if root else None,
++    )
++    sampler = (
++        DistributedSampler(dataset, num_replicas=world_size, rank=rank, shuffle=True)
++        if world_size > 1
++        else None
++    )
++    loader = DataLoader(
++        dataset,
++        batch_size=micro_bs,
++        sampler=sampler,
++        shuffle=(sampler is None),
++        num_workers=num_workers,
++        collate_fn=collate_openvla_sft,
++        drop_last=True,
++    )
++    return loader, None
+diff --git a/rlinf/models/embodiment/prismatic/action_stats.py b/rlinf/models/embodiment/prismatic/action_stats.py
+new file mode 100644
+index 0000000..3aaf726
+--- /dev/null
++++ b/rlinf/models/embodiment/prismatic/action_stats.py
+@@ -0,0 +1,58 @@
++# Copyright 2025 The RLinf Authors.
++#
++# Licensed under the Apache License, Version 2.0 (the "License");
++
++"""Helpers for resolving Prismatic/OpenVLA action normalization statistics."""
++
++from collections.abc import Mapping
++from typing import Any, Optional
++
++
++_GENERIC_LIBERO_DEFAULT_KEYS = frozenset({"libero_10", "libero_10_no_noops"})
++
++
++def prefer_checkpoint_unnorm_key(
++    requested_key: Optional[str],
++    checkpoint_norm_stats: Mapping[str, Any],
++) -> Optional[str]:
++    """Prefer the checkpoint's single stats key over a generic LIBERO default."""
++    if len(checkpoint_norm_stats) != 1:
++        return requested_key
++
++    checkpoint_key = next(iter(checkpoint_norm_stats))
++    if requested_key is None or requested_key in _GENERIC_LIBERO_DEFAULT_KEYS:
++        return checkpoint_key
++    return requested_key
++
++
++def resolve_unnorm_key(
++    norm_stats: Mapping[str, Any],
++    unnorm_key: Optional[str],
++) -> str:
++    """Resolve a requested action unnormalization key against available stats."""
++    if not norm_stats:
++        raise ValueError("No dataset statistics found for action unnormalization.")
++
++    available_keys = tuple(norm_stats.keys())
++    if unnorm_key is None:
++        if len(available_keys) == 1:
++            return available_keys[0]
++        raise ValueError(
++            "Model was trained with multiple dataset statistics; set `unnorm_key` "
++            f"to one of: {available_keys}"
++        )
++
++    candidates = [unnorm_key]
++    if unnorm_key.endswith("_no_noops"):
++        candidates.append(unnorm_key.removesuffix("_no_noops"))
++    else:
++        candidates.append(f"{unnorm_key}_no_noops")
++
++    for candidate in candidates:
++        if candidate in norm_stats:
++            return candidate
++
++    raise ValueError(
++        f"Action un-norm key {unnorm_key!r} not found in VLA `norm_stats`. "
++        f"Available keys: {available_keys}"
++    )
+diff --git a/rlinf/models/embodiment/prismatic/processing_prismatic.py b/rlinf/models/embodiment/prismatic/processing_prismatic.py
+index 0c6b89f..5f5d450 100644
+--- a/rlinf/models/embodiment/prismatic/processing_prismatic.py
++++ b/rlinf/models/embodiment/prismatic/processing_prismatic.py
+@@ -11,20 +11,21 @@
+ # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ # See the License for the specific language governing permissions and
+ # limitations under the License.
+-
+ from typing import ClassVar, Optional, Union
+ 
+ import torch
+ import torchvision.transforms.functional as TVF
+ from PIL import Image
++
++import prismatic  # noqa: F401
+ from prismatic.extern.hf.processing_prismatic import (
+     PrismaticImageProcessor as PrismaticImageProcessorOrginal,
+ )
+ from prismatic.extern.hf.processing_prismatic import (
+     PrismaticProcessor as PrismaticProcessorOriginal,
+ )
+-from transformers.image_processing_utils import BatchFeature
+-from transformers.tokenization_utils import (
++from transformers.image_processing_utils import BaseImageProcessor, BatchFeature
++from transformers.tokenization_utils_base import (
+     PaddingStrategy,
+     PreTokenizedInput,
+     TextInput,
+@@ -33,7 +34,7 @@ from transformers.tokenization_utils import (
+ from transformers.utils import TensorType
+ 
+ 
+-class PrismaticImageProcessor(PrismaticImageProcessorOrginal):
++class PrismaticImageProcessor(PrismaticImageProcessorOrginal, BaseImageProcessor):
+     def apply_transform(self, img: torch.Tensor) -> torch.Tensor:
+         """
+         Apply `functional` variant of TIMM's Transform = Compose([Resize -> CenterCrop -> ToTensor -> Normalize])
+diff --git a/rlinf/runners/embodied_eval_runner.py b/rlinf/runners/embodied_eval_runner.py
+index 9dd4d95..15a79b8 100644
+--- a/rlinf/runners/embodied_eval_runner.py
++++ b/rlinf/runners/embodied_eval_runner.py
+@@ -79,5 +79,6 @@ class EmbodiedEvalRunner:
+         eval_metrics = {f"eval/{k}": v for k, v in eval_metrics.items()}
+         self.logger.info(eval_metrics)
+         self.metric_logger.log(step=0, data=eval_metrics)
++        self.metric_logger.log_final_metrics(step=0, data=eval_metrics)
+ 
+         self.metric_logger.finish()
+diff --git a/rlinf/runners/embodied_runner.py b/rlinf/runners/embodied_runner.py
+index 79368f3..88831f5 100644
+--- a/rlinf/runners/embodied_runner.py
++++ b/rlinf/runners/embodied_runner.py
+@@ -468,7 +468,6 @@ class EmbodiedRunner:
+         self.logger.info(f"Saving checkpoint at step {self.global_step}.")
+         base_output_dir = os.path.join(
+             self.cfg.runner.logger.log_path,
+-            self.cfg.runner.logger.experiment_name,
+             f"checkpoints/global_step_{self.global_step}",
+         )
+         actor_save_path = os.path.join(base_output_dir, "actor")
+diff --git a/rlinf/runners/offline_runner.py b/rlinf/runners/offline_runner.py
+index e096c88..e080809 100644
+--- a/rlinf/runners/offline_runner.py
++++ b/rlinf/runners/offline_runner.py
+@@ -349,7 +349,6 @@ class OfflineRunner:
+         self.logger.info(f"Saving checkpoint at step {self.global_step}.")
+         base_output_dir = os.path.join(
+             self.cfg.runner.logger.log_path,
+-            self.cfg.runner.logger.experiment_name,
+             f"checkpoints/global_step_{self.global_step}",
+         )
+         actor_save_path = os.path.join(base_output_dir, "actor")
+diff --git a/rlinf/runners/sft_runner.py b/rlinf/runners/sft_runner.py
+index b1301f0..855ad78 100644
+--- a/rlinf/runners/sft_runner.py
++++ b/rlinf/runners/sft_runner.py
+@@ -80,7 +80,7 @@ class SFTRunner:
+             initial=start_step,
+             total=self.max_steps,
+             desc="Global Step",
+-            ncols=800,
++            ncols=int(self.cfg.runner.get("progress_ncols", 120)),
+         )
+         for _step in range(start_step, self.max_steps):
+             if hasattr(self.actor, "set_global_step"):
+@@ -166,13 +166,12 @@ class SFTRunner:
+         logging_metrics.update(evaluate_metrics)
+ 
+         logger.info(f"Eval metrics: {evaluate_metrics}")
++        self.metric_logger.log(logging_metrics, step=0)
++        self.metric_logger.log_final_metrics(logging_metrics, step=0)
+         self.metric_logger.finish()
+ 
+     def _save_checkpoint(self, is_best: bool = False) -> None:
+-        checkpoint_root = os.path.join(
+-            self.cfg.runner.logger.log_path,
+-            self.cfg.runner.logger.experiment_name,
+-        )
++        checkpoint_root = self.cfg.runner.logger.log_path
+         if is_best:
+             base_output_dir = os.path.join(checkpoint_root, "checkpoints/best_model")
+         else:
+diff --git a/rlinf/scheduler/hardware/accelerators/nvidia_gpu.py b/rlinf/scheduler/hardware/accelerators/nvidia_gpu.py
+index 8f894e3..85e6983 100644
+--- a/rlinf/scheduler/hardware/accelerators/nvidia_gpu.py
++++ b/rlinf/scheduler/hardware/accelerators/nvidia_gpu.py
+@@ -109,8 +109,14 @@ class NvidiaGPUManager(AcceleratorManager):
+         env_vars["RAY_EXPERIMENTAL_NOSET_CUDA_VISIBLE_DEVICES"] = "1"
+         # https://github.com/ray-project/ray/blob/161849364a784442cc659fb9780f1a6adee85fce/python/ray/_private/accelerators/nvidia_gpu.py#L95-L96
+ 
+-        # Simulator env vars
+-        if len(visible_accelerators) > 0:
++        # Simulator env vars. On some WSL / EGL setups CUDA device ids do not
++        # match the EGL device enumeration, so allow an explicit user override.
++        mujoco_egl_device_id = os.environ.get(
++            "RLINF_MUJOCO_EGL_DEVICE_ID", os.environ.get("MUJOCO_EGL_DEVICE_ID")
++        )
++        if mujoco_egl_device_id is not None:
++            env_vars["MUJOCO_EGL_DEVICE_ID"] = str(mujoco_egl_device_id)
++        elif len(visible_accelerators) > 0:
+             env_vars["MUJOCO_EGL_DEVICE_ID"] = str(visible_accelerators[0])
+ 
+         # NCCL env vars
+diff --git a/rlinf/utils/metric_logger.py b/rlinf/utils/metric_logger.py
+index 72b50f1..f787936 100644
+--- a/rlinf/utils/metric_logger.py
++++ b/rlinf/utils/metric_logger.py
+@@ -12,11 +12,37 @@
+ # See the License for the specific language governing permissions and
+ # limitations under the License.
+ 
++import json
+ import os
++import time
+ 
+ from omegaconf import DictConfig, OmegaConf
+ 
+ 
++def _to_jsonable(value):
++    """Convert common metric scalar containers to JSON-serializable values."""
++    if isinstance(value, dict):
++        return {str(k): _to_jsonable(v) for k, v in value.items()}
++    if isinstance(value, (list, tuple)):
++        return [_to_jsonable(v) for v in value]
++    if hasattr(value, "detach") and callable(value.detach):
++        value = value.detach().cpu()
++        if hasattr(value, "numel") and value.numel() == 1:
++            return value.item()
++        if hasattr(value, "tolist"):
++            return value.tolist()
++    if hasattr(value, "item") and callable(value.item):
++        try:
++            return value.item()
++        except ValueError:
++            pass
++    if hasattr(value, "tolist") and callable(value.tolist):
++        return value.tolist()
++    if isinstance(value, (str, int, float, bool)) or value is None:
++        return value
++    return str(value)
++
++
+ class _TensorboardLogger:
+     def __init__(self, log_path):
+         from torch.utils.tensorboard import SummaryWriter
+@@ -38,13 +64,25 @@ class MetricLogger:
+         self.cfg = cfg
+         logger_cfg = cfg.runner.logger
+ 
+-        self.log_path = logger_cfg.get("log_path", "logs")
++        self.log_path = logger_cfg.get("log_path", "logs") or "logs"
+         self.project_name = logger_cfg.get("project_name", "rlinf")
+         self.experiment_name = logger_cfg.get("experiment_name", "default")
+         self.per_worker_log = bool(cfg.runner.get("per_worker_log", False))
+         self.per_worker_log_root = cfg.runner.get(
+             "per_worker_log_path", os.path.join(self.log_path, "worker_logs")
+         )
++        os.makedirs(self.log_path, exist_ok=True)
++        self.json_log_dir = os.path.join(self.log_path, "logs")
++        os.makedirs(self.json_log_dir, exist_ok=True)
++        self.run_id = time.strftime("%Y%m%d-%H%M%S") + f"-pid{os.getpid()}"
++        self.metrics_jsonl_path = os.path.join(self.json_log_dir, "metrics.jsonl")
++        self.final_metrics_path = os.path.join(self.json_log_dir, "final_metrics.json")
++        self.run_final_metrics_path = os.path.join(
++            self.json_log_dir, f"final_metrics_{self.run_id}.json"
++        )
++        self._last_main_metrics = {}
++        self._last_main_step = None
++        self._finished = False
+ 
+         logger_backends = logger_cfg.get("logger_backends", ["tensorboard"])
+         if isinstance(logger_backends, str):
+@@ -62,6 +100,11 @@ class MetricLogger:
+             ), f"Unsupported logger backend: {self.logger_backends}"
+ 
+         self.config = OmegaConf.to_container(cfg, resolve=True)
++        OmegaConf.save(
++            self.cfg,
++            os.path.join(self.json_log_dir, "config.yaml"),
++            resolve=True,
++        )
+         self._all_loggers = []
+         self._worker_loggers: dict[tuple[str, int], dict] = {}
+         self.logger = self._create_logger_bundle(
+@@ -158,6 +201,54 @@ class MetricLogger:
+         for default_backend, logger_instance in target_logger.items():
+             if backend is None or default_backend in backend:
+                 logger_instance.log(data=data, step=step)
++        self._log_json(
++            data=data,
++            step=step,
++            worker_group_name=worker_group_name,
++            rank=rank,
++        )
++
++    def _log_json(
++        self,
++        data,
++        step,
++        worker_group_name: str | None = None,
++        rank: int | None = None,
++    ) -> None:
++        record = {
++            "time": time.time(),
++            "run_id": self.run_id,
++            "step": _to_jsonable(step),
++            "metrics": _to_jsonable(data),
++        }
++        if worker_group_name is not None:
++            record["worker_group"] = worker_group_name
++        if rank is not None:
++            record["rank"] = int(rank)
++
++        with open(self.metrics_jsonl_path, "a", encoding="utf-8") as f:
++            f.write(json.dumps(record, ensure_ascii=False) + "\n")
++
++        if worker_group_name is None and rank is None:
++            self._last_main_metrics.update(_to_jsonable(data))
++            self._last_main_step = _to_jsonable(step)
++
++    def log_final_metrics(self, data=None, step=None) -> None:
++        metrics = data if data is not None else self._last_main_metrics
++        if not metrics:
++            return
++        final_record = {
++            "time": time.time(),
++            "run_id": self.run_id,
++            "step": _to_jsonable(
++                self._last_main_step if step is None else step
++            ),
++            "metrics": _to_jsonable(metrics),
++        }
++        for path in (self.final_metrics_path, self.run_final_metrics_path):
++            with open(path, "w", encoding="utf-8") as f:
++                json.dump(final_record, f, ensure_ascii=False, indent=2)
++                f.write("\n")
+ 
+     def log_table(self, df_data, name, step):
+         if "wandb" in self.logger_backends:
+@@ -167,9 +258,16 @@ class MetricLogger:
+             raise ValueError(f"Unsupported log table for {self.logger_backends}")
+ 
+     def __del__(self):
+-        self.finish()
++        try:
++            self.finish()
++        except Exception:
++            pass
+ 
+     def finish(self):
++        if self._finished:
++            return
++        self.log_final_metrics()
+         for logger in self._all_loggers:
+             for logger_instance in logger.values():
+                 logger_instance.finish()
++        self._finished = True
+diff --git a/rlinf/workers/env/env_worker.py b/rlinf/workers/env/env_worker.py
+index 79d5b23..eb56eee 100644
+--- a/rlinf/workers/env/env_worker.py
++++ b/rlinf/workers/env/env_worker.py
+@@ -487,9 +487,15 @@ class EnvWorker(Worker):
+         )
+ 
+         current_dones = chunk_dones[:, -1]  # [num_envs] bool
+-        prev = self.eval_prev_done[stage_id].to(current_dones.device)
+-        newly_done = current_dones & ~prev
+-        self.eval_prev_done[stage_id] = prev | current_dones
++        if self.cfg.env.eval.auto_reset:
++            # In auto-reset evaluation, a done env has already been reset inside
++            # chunk_step(), so every done marks a new completed evaluation episode.
++            newly_done = current_dones
++            self.eval_prev_done[stage_id] = torch.zeros_like(current_dones)
++        else:
++            prev = self.eval_prev_done[stage_id].to(current_dones.device)
++            newly_done = current_dones & ~prev
++            self.eval_prev_done[stage_id] = prev | current_dones
+ 
+         if newly_done.any():
+             if "final_info" in infos:
+@@ -506,6 +512,47 @@ class EnvWorker(Worker):
+         )
+         return env_output, env_info
+ 
++    def _get_eval_episode_target_for_stage(self, stage_id: int) -> int | None:
++        target = self.cfg.env.eval.get("total_eval_episodes", None)
++        if target is None:
++            return None
++
++        total_processes = self._world_size * self.stage_num
++        process_id = self._rank * self.stage_num + stage_id
++        target = int(target)
++        return target // total_processes + int(process_id < target % total_processes)
++
++    @staticmethod
++    def _count_env_info_episodes(env_info: dict[str, torch.Tensor]) -> int:
++        if not env_info:
++            return 0
++        first_value = next(iter(env_info.values()))
++        return int(first_value.shape[0])
++
++    def _append_eval_metrics(
++        self,
++        eval_metrics: defaultdict,
++        env_info: dict[str, torch.Tensor],
++        target: int | None,
++        count: int,
++    ) -> int:
++        if not env_info:
++            return count
++
++        episode_count = self._count_env_info_episodes(env_info)
++        if target is not None:
++            remaining = target - count
++            if remaining <= 0:
++                return count
++            episode_count = min(episode_count, remaining)
++
++        if episode_count <= 0:
++            return count
++
++        for key, value in env_info.items():
++            eval_metrics[key].append(value[:episode_count])
++        return count + episode_count
++
+     def _build_chunk_final_obs(self, obs_list, infos_list):
+         """Build per-env terminal observations for a whole chunk.
+ 
+@@ -1124,9 +1171,14 @@ class EnvWorker(Worker):
+ 
+     def evaluate(self, input_channel: Channel, rollout_channel: Channel):
+         eval_metrics = defaultdict(list)
++        eval_episode_targets = [
++            self._get_eval_episode_target_for_stage(stage_id)
++            for stage_id in range(self.stage_num)
++        ]
++        eval_episode_counts = [0 for _ in range(self.stage_num)]
+ 
+-        for eval_rollout_epoch in range(self.cfg.algorithm.eval_rollout_epoch):
+-            if not self.cfg.env.eval.auto_reset or eval_rollout_epoch == 0:
++        for eval_epoch_idx in range(self.cfg.env.eval.num_rollout_epochs):
++            if not self.cfg.env.eval.auto_reset or eval_epoch_idx == 0:
+                 for stage_id in range(self.stage_num):
+                     self.eval_env_list[stage_id].is_start = True
+                     self.eval_prev_done[stage_id] = torch.zeros(
+@@ -1160,13 +1212,17 @@ class EnvWorker(Worker):
+                         raw_chunk_actions, stage_id
+                     )
+ 
+-                    for key, value in env_info.items():
+-                        eval_metrics[key].append(value)
++                    eval_episode_counts[stage_id] = self._append_eval_metrics(
++                        eval_metrics=eval_metrics,
++                        env_info=env_info,
++                        target=eval_episode_targets[stage_id],
++                        count=eval_episode_counts[stage_id],
++                    )
+ 
+                     if self.cfg.env.eval.auto_reset:
+                         if (
+-                            eval_rollout_epoch
+-                            == self.cfg.algorithm.eval_rollout_epoch - 1
++                            eval_epoch_idx
++                            == self.cfg.env.eval.num_rollout_epochs - 1
+                             and eval_step == self.n_eval_chunk_steps - 1
+                         ):
+                             continue
+diff --git a/rlinf/workers/rollout/hf/huggingface_worker.py b/rlinf/workers/rollout/hf/huggingface_worker.py
+index 8516012..fd88f6c 100644
+--- a/rlinf/workers/rollout/hf/huggingface_worker.py
++++ b/rlinf/workers/rollout/hf/huggingface_worker.py
+@@ -456,7 +456,7 @@ class MultiStepRolloutWorker(Worker):
+         if self.enable_offload:
+             self.reload_model()
+         for _ in tqdm(
+-            range(self.cfg.algorithm.eval_rollout_epoch),
++            range(self.cfg.env.eval.num_rollout_epochs),
+             desc="Evaluating Rollout Epochs",
+             disable=(self._rank != 0),
+         ):
+diff --git a/rlinf/workers/sft/fsdp_vla_sft_worker.py b/rlinf/workers/sft/fsdp_vla_sft_worker.py
+index bc0d7f6..cbf29c7 100644
+--- a/rlinf/workers/sft/fsdp_vla_sft_worker.py
++++ b/rlinf/workers/sft/fsdp_vla_sft_worker.py
+@@ -11,11 +11,13 @@
+ # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ # See the License for the specific language governing permissions and
+ # limitations under the License.
++import dataclasses
++import logging
+ import os
+ from typing import Any
+ 
+ import torch
+-from omegaconf import DictConfig
++from omegaconf import DictConfig, ListConfig, OmegaConf
+ from torch.utils._pytree import tree_map
+ from torchdata.stateful_dataloader import StatefulDataLoader
+ 
+@@ -30,20 +32,38 @@ class FSDPVlaSftWorker(FSDPSftWorker):
+     def __init__(self, cfg: DictConfig):
+         super().__init__(cfg)
+ 
+-    def build_dataloader(self, data_paths: list[str], eval_dataset: bool = False):
++    def build_dataloader(self, data_paths: Any, eval_dataset: bool = False):
+         if SupportedModel(self.cfg.actor.model.model_type) in [SupportedModel.OPENPI]:
+             import openpi.training.data_loader as openpi_data_loader
+ 
+             from rlinf.models.embodiment.openpi.dataconfig import get_openpi_config
+ 
++            # `data.repo_id` selects which LeRobot repo under HF_LEROBOT_HOME
++            # (= data.train_data_paths) to train on, e.g. a failrec_only or
++            # libero_plus_failrec dataset built by failrec/scripts/build_dataset.
++            # It is routed through the dedicated `repo_id` arg (not data_kwargs)
++            # so the original asset_id is preserved and norm_stats keep loading
++            # from the model checkpoint — letting us fine-tune on a new dataset
++            # without recomputing normalization stats.
++            dataset_sources = self._openpi_lerobot_sources(data_paths)
++            repo_id_override = (
++                None if dataset_sources else self.cfg.data.get("repo_id", None)
++            )
+             config = get_openpi_config(
+                 self.cfg.actor.model.openpi.config_name,
+                 model_path=self.cfg.actor.model.model_path,
+                 batch_size=self.cfg.actor.micro_batch_size * self._world_size,
+                 data_kwargs=getattr(self.cfg.actor, "openpi_data", None),
++                repo_id=repo_id_override,
+             )
++            num_workers = int(self.cfg.data.get("num_workers", config.num_workers))
++            config = dataclasses.replace(config, num_workers=num_workers)
++            logging.info("Using OpenPI SFT dataloader num_workers=%s", num_workers)
+             data_loader = openpi_data_loader.create_data_loader(
+-                config, framework="pytorch", shuffle=True
++                config,
++                framework="pytorch",
++                shuffle=True,
++                dataset_sources=dataset_sources,
+             )
+             return data_loader, data_loader.data_config()
+         elif SupportedModel(self.cfg.actor.model.model_type) in [
+@@ -67,6 +87,20 @@ class FSDPVlaSftWorker(FSDPSftWorker):
+             return build_dreamzero_sft_dataloader(
+                 self.cfg, self._world_size, self._rank, data_paths, eval_dataset
+             )
++        elif SupportedModel(self.cfg.actor.model.model_type) in [
++            SupportedModel.OPENVLA_OFT
++        ]:
++            # Non-RLDS (LeRobot-backed) SFT for openvla-oft. data.repo_id picks
++            # the repo under data.train_data_paths (failrec_only /
++            # libero_plus_failrec / physical-intelligence/libero). LoRA SFT is
++            # enabled via actor.model.is_lora in the config.
++            from rlinf.models.embodiment.openvla_oft.sft_builder import (
++                build_openvla_oft_sft_dataloader,
++            )
++
++            return build_openvla_oft_sft_dataloader(
++                self.cfg, self._world_size, self._rank, data_paths
++            )
+         else:
+             raise KeyError(
+                 f"not support such model type {self.cfg.actor.model.model_type} for SFT right now."
+@@ -89,6 +123,20 @@ class FSDPVlaSftWorker(FSDPSftWorker):
+                     "action_loss": losses_dict["action_loss"],
+                 }
+             return losses_dict["loss"]
++        if SupportedModel(self.cfg.actor.model.model_type) in [
++            SupportedModel.OPENVLA_OFT
++        ]:
++            # batch = (env_obs dict, actions). The env_obs carries a list[str]
++            # of task descriptions, which the generic tensor tree_map below
++            # cannot handle, so route the raw dict to sft_forward (which builds
++            # device tensors via the input processor itself).
++            observation, actions = batch
++            with self.amp_context:
++                loss = self.model(
++                    forward_type=ForwardType.SFT,
++                    data={"observation": observation, "actions": actions},
++                )
++            return loss
+         observation, actions = batch
+ 
+         register_pytree_dataclasses(observation)
+@@ -194,3 +242,43 @@ class FSDPVlaSftWorker(FSDPSftWorker):
+                 "OpenPI dataloader does not expose an inner torch DataLoader; cannot infer steps per epoch from len()."
+             )
+         return pytorch_dl
++
++    @staticmethod
++    def _openpi_lerobot_sources(data_paths: Any) -> list[dict[str, str]] | None:
++        """Normalize optional multi-root LeRobot config entries for OpenPI."""
++        if isinstance(data_paths, ListConfig):
++            data_paths = OmegaConf.to_container(data_paths, resolve=True)
++        if not isinstance(data_paths, (list, tuple)):
++            return None
++
++        sources: list[dict[str, str]] = []
++        for item in data_paths:
++            if isinstance(item, DictConfig):
++                item = OmegaConf.to_container(item, resolve=True)
++
++            if isinstance(item, dict):
++                root = item.get("root") or item.get("path") or item.get(
++                    "dataset_root"
++                )
++                repo_id = item.get("repo_id")
++            else:
++                root = str(item)
++                repo_id = None
++
++            if root is None and repo_id is None:
++                raise ValueError(
++                    f"OpenPI LeRobot source must define at least root or repo_id: {item!r}"
++                )
++
++            source: dict[str, str] = {}
++            if repo_id is not None:
++                source["repo_id"] = str(repo_id)
++            if root is not None:
++                source["root"] = str(root)
++            sources.append(source)
++
++        if not sources:
++            raise ValueError("data.train_data_paths must contain at least one source.")
++
++        logging.info("Using OpenPI multi-source LeRobot datasets: %s", sources)
++        return sources

@@ -1,0 +1,14 @@
+# The improved method (RAAG_CONFIG=contact): revised.yaml with the contact given by the policy's competence.
+#   * RAAG makes the approach to the recalled pre-grasp relation, the carry and the placement;
+#   * a policy whose competence (grasp.policy_competence) reaches grasp.competence_min makes the contact on attempts
+#     1 and 3 and the memory grasp on attempt 2; a weaker policy leaves it to the memory grasp (grasp.executor auto,
+#     raag/method/episode.py);
+#   * the grasp stops without closing once the object has been displaced (grasp.guide.moved_check; off when the
+#     memory grasp makes every contact).
+extends:
+  - revised.yaml
+
+grasp:
+  executor: auto
+  guide:
+    moved_check: true

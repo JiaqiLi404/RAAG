@@ -1,0 +1,10 @@
+# The paper's method: sampling-based reranking - the policy's chunk and 2 seeded draws (n=3), the confidence gate at
+# 0.2, the candidate and prefix whose predicted relation lands nearest the memory's endpoint (sel=rel), a standing
+# thing's middle held from 12 cm (lockd). On the protocol of frozen.yaml.
+# Read by raag.envs.libero.configs: scripts.eval_libero --raag-config paper.
+opts: n=3+gate=0.2+sel=rel+lockd=0.12+calib=exact+ownmem=1+langgt=1   # --raag-opts
+guide_n: 0                                                             # (no pull: the server needs no guidance)
+guide_step: 0.5
+banks: {spatial: p1, object: p1, goal: p2, "10": p2}
+models:
+  oft: {replan: 8}

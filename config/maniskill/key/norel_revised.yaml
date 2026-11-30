@@ -1,0 +1,9 @@
+# Retrieval-key ablation of the improved method (revised.yaml), -Relation: no gripper-object relation term in the
+# localize retrieval (shape and orientation kept).
+extends:
+  - ../../revised.yaml
+
+localize:
+  index:
+    weights:
+      dxyz: 0.0

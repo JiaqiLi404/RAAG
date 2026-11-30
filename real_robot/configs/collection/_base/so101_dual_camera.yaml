@@ -1,0 +1,62 @@
+schema_version: 1
+
+# Shared hardware and recording settings; task configs extend this file and add the dataset and batches.
+lerobot:
+  robot:
+    type: so101_follower
+    port: COM5
+    id: follower_arm
+    use_degrees: true
+    max_relative_target: null
+    cameras:
+      top:
+        type: opencv
+        index_or_path: 1
+        width: 1280
+        height: 720
+        fps: 10
+        fourcc: MJPG
+        warmup_s: 5
+      wrist:
+        type: opencv
+        index_or_path: 0
+        width: 1280
+        height: 720
+        fps: 10
+        fourcc: MJPG
+        warmup_s: 5
+  teleop:
+    type: so101_leader
+    port: COM3
+    id: leader_arm
+  dataset:
+    fps: 10
+    # Fallbacks for the official CLI; the guided recorder waits for the operator instead.
+    episode_time_s: 120
+    reset_time_s: 120
+    num_episodes: 1
+    video: true
+    push_to_hub: false
+    num_image_writer_processes: 0
+    num_image_writer_threads_per_camera: 4
+    streaming_encoding: false
+    no_stamp: true
+  # Open a Rerun window with both camera streams during teleoperation.
+  display_data: true
+  play_sounds: true
+  resume: false
+
+recording:
+  lerobot_version: 0.6.1
+  fps: 10
+  action_semantics: absolute_joint_target_degrees
+  observation_semantics: measured_joint_position_degrees
+  joint_feature_names:
+    - shoulder_pan.pos
+    - shoulder_lift.pos
+    - elbow_flex.pos
+    - wrist_flex.pos
+    - wrist_roll.pos
+    - gripper.pos
+  # No clipping, so the stored action equals the command sent to the follower.
+  max_relative_target: null

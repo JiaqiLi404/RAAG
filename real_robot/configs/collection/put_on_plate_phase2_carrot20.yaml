@@ -1,0 +1,25 @@
+schema_version: 1
+extends: _base/so101_dual_camera_black_plate.yaml
+
+# Phase 2: 20 carrot-only episodes (ids 0-19) in their own dataset; merged with phase 1 only in derived exports.
+dataset:
+  dataset_id: so101_raag_pick_place_phase2_v1
+  repo_id: local/so101_raag_pick_place_phase2
+  root: real_robot/outputs/datasets/so101_raag_pick_place_phase2
+  calibration_profile: real_robot/outputs/calibration_data/profiles/lab_20260813
+  note: Phase-2 carrot-only human demonstrations; merge with phase 1 only in derived HDF5/RLDS artifacts.
+
+recording:
+  success_rule: Object resting completely on the plate, gripper reopened, no human assistance, one clean grasp, and at least one second of post-release frames.
+
+scene_contract:
+  visible_task_objects: [carrot, banana, orange]
+  target_container: black_plate
+  rule: Keep all three task objects and exactly one black plate visible. The instruction selects the carrot; the other two objects are untouched distractors.
+  distractor_placement: Vary distractors independently, keep them off the plate and separated from the carrot, and preserve a collision-free route.
+  phase2_focus: Vary carrot position and orientation within the demonstrated workspace, include the deployment start pose, and retain complete approach, close, lift, place, release, and one-second post-release phases.
+
+# Ten episodes in each demonstrated spatial direction.
+batches:
+  - {episodes: [0, 9], purpose: training_demo, retrieval_group: put_on_plate, task_id: carrot_on_black_plate, instruction: "Put the carrot on the black plate.", object: carrot, object_prompt: "carrot", target: black_plate, target_prompt: "black plate", scene_cell: left_to_right, successful: true}
+  - {episodes: [10, 19], purpose: training_demo, retrieval_group: put_on_plate, task_id: carrot_on_black_plate, instruction: "Put the carrot on the black plate.", object: carrot, object_prompt: "carrot", target: black_plate, target_prompt: "black plate", scene_cell: right_to_left, successful: true}

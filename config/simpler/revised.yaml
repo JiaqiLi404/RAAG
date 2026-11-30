@@ -1,0 +1,14 @@
+# The improved method on the SIMPLER bridge tasks: rerank.yaml with linear fusion in localize, the stall rescue
+# (a fused step that makes no headway far from the endpoint lets the memory's approach chunk compete before the
+# approach is given up) and, as in ../revised.yaml, the policy finishing the episode (RAAG_POLICY_FINISHES=0 turns
+# it off).
+extends:
+  - rerank.yaml
+
+localize:
+  guide:
+    fuse_mode: linear
+    stall_rescue: true
+
+episode:
+  policy_finishes: true

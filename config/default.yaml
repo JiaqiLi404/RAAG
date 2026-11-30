@@ -1,0 +1,98 @@
+# The paper's original method, rerank variant (RAAG_CONFIG=default): each localize round reranks 6 policy samples.
+# The root every other config extends. Distances in metres, angles in radians unless a key says degrees.
+
+localize:
+  index:
+    weights:
+      dxyz: 1.0       # gripper-object relative position (gripper frame) in the retrieval distance D
+      iou: 0.4        # mismatch of the object's footprint with the memory object's
+      elong: 0.8      # mismatch of the object's elongation (0 round .. 1 long)
+      orient: 0.5     # mismatch of the gripper-vs-object-axis table angle; only when both objects are elongated
+    footprint_size: 32       # side of the square grid footprints are compared on
+    endpoint_distance: 0.04  # the localize endpoint: the memory's first frame this close (3-D) to its grasp pose
+    quaternion_scale: 0.5    # normalisation of gripper angle errors in D
+    iou_scale: 0.3           # normalisation of the footprint error in D
+  guide:
+    k_samples: 6       # policy chunks sampled per round (rerank)
+    w_pos: 1.0         # weight of the position error when matching the memory frame closest to now
+    w_q: 0.0           # weight of the gripper angle error in that match
+    stuck_margin: 0.003  # a candidate must lower e_xyz by this much, else the approach has converged
+    handoff_ceiling: null  # converged farther than this from the endpoint: stuck_far, no grasp (null: no limit)
+    stall_rescue: false  # linear fusion: the memory's approach chunk competes before a stall becomes stuck_far
+    max_steps: 64       # environment steps per localize stage
+    use_gate: true      # blend each policy chunk with the memory chunk by the retrieval confidence (-CG: false)
+    hold_gripper: 1.0   # gripper held open during localize (+1 open; null: the actions decide)
+    orient_w: 0.05      # weight of the finger-line angle error in e_xyz, for elongated objects
+    orient_elong_min: 0.35  # elongation both objects need for the orientation alignment
+    orient_servo_steps: 16  # wrist-yaw servo steps that align the fingers once the position has converged
+    orient_tol_deg: 12.0    # the yaw servo stops within this angle (degrees)
+    mem_h: null         # steps of a memory-chunk candidate (null: the policy's chunk length)
+    guided_decode: null   # REG: {beta, dims} tilts the policy's action-bin logits toward the endpoint (OFT); null: off
+
+grasp:
+  enabled: true         # run the grasp stage after localize
+  policy_competence:    # fraction of training cells where the policy's own memory collection succeeded
+    oft-base: 0.227
+    oft-grpo: 0.984
+    oft-ppo: 0.992
+  competence_min: 0.5   # executor auto: a policy with at least this competence alternates the contact
+  executor: memory      # memory: the memory-vote grasp makes the contact; alternate: the policy on attempts 1 and 3
+  #                       (the memory grasp takes over when it does not close), the memory grasp on attempt 2;
+  #                       auto: alternate or memory by competence_min
+  index:
+    h_plan: 8           # steps of the action chunk stored with each indexed grasp frame
+    w_emb: 1.0          # crop-embedding similarity weight
+    w_pose: 0.2         # gripper orientation similarity weight
+    w_height: 0.2       # gripper height similarity weight
+    w_rel: 0.2          # gripper-object horizontal offset similarity weight
+    endpoint_distance: 0.05  # grasp frames start at the memory's first frame this close (3-D) to its grasp pose
+    quaternion_scale: 0.5    # normalisation of gripper angle differences
+    default_relative_scale: 0.03  # offset scale when the bank's spread is too small
+    delta_dims: 5        # action dims of the 2-step net delta the soft vote compares (translation + 2 rotations)
+  guide:
+    k: 3                # memories retrieved per round
+    vla_samples: 4      # policy chunks sampled per round
+    vla_keep: 1         # most mutually consistent policy chunks that join the vote
+    w_emb: 1.0          # online match weights, as in index
+    w_pose: 0.2
+    w_rel: 0.2
+    w_height: 0.2
+    h_exec: 2           # steps executed per round
+    keep: 2             # plans the soft vote averages
+    consensus_tau_scale: 1.0  # width of the vote's consensus kernel, in median distances to the geometric median
+    grip_verify_margin: null  # reopen when the closed grip reads this far below the memory's (m; null: off)
+    moved_check: false  # stop without closing once the object has been displaced, and approach it again
+    max_steps: 24       # environment steps per grasp stage
+
+transport:
+  enabled: true         # run the transport stage after the grasp
+  index:
+    weights:
+      dxyz: 1.0         # gripper-receptacle relative position
+      iou: 0.4          # mismatch of the carried object's footprint
+      height: 0.25      # gripper height difference (lift / carry / lower), MAD-normalised
+    footprint_size: 32
+    endpoint_distance: 0.05  # the release endpoint: the memory's first carry frame this close (horizontal) to the receptacle
+    quaternion_scale: 0.5
+    iou_scale: 0.3
+  guide:
+    max_steps: 64       # environment steps per transport stage
+    align_eps: 0.02     # servo to the memory's receptacle-relative carry pose until within this, then replay
+    replay_z_lift: 0.015  # the aligned pose, and so the replayed carry, is raised this much
+    release_xy_tau: null  # before opening, servo to the memory's release pose until within this (null: open where the replay opens)
+    release_align_steps: 8  # step budget of that release alignment
+  grasp_verification:
+    enabled: true       # check early in the carry that the object moves with the gripper
+    max_attempts: 3     # localize-grasp-transport attempts, the first included
+    verify_after_steps: 6     # carry steps before the check
+    max_relative_drift: 0.02  # largest object drift in the gripper frame that still counts as held
+    failed_release_steps: 2   # open steps after a failed check, before localizing again
+
+# scene annotation and control (read by the SceneAdapter)
+annotation:
+  orient_n_px_span: 8.0     # pixels either side of the mask centroid back-projected for the object's table axis
+  servo_max_step: 0.025     # largest translation per servo step
+  servo_max_rot: 0.12       # largest wrist rotation per servo step
+  off_table_margin: 0.05    # an object this far below the table is off it (failure collection)
+  failure_appearance_quat_tau: 1.05  # failure class Appearance: turned more than this since the start
+  failure_adjacent_gap_tau: 0.01     # failure class Adjacent: gap to a neighbouring object below this

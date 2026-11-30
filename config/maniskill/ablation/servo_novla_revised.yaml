@@ -1,0 +1,17 @@
+# Ablation of the improved method (revised.yaml): no action from the policy. Localize and the carry's approach
+# servo straight to the retargeted endpoints (fuse_mode servo), the grasp votes over memory chunks only, placing
+# replays the memory and the policy does not finish the episode; retrieval and perception are unchanged.
+extends:
+  - ../../revised.yaml
+
+localize:
+  guide:
+    fuse_mode: servo
+
+grasp:
+  guide:
+    vla_samples: 0
+    vla_keep: 0
+
+episode:
+  policy_finishes: false

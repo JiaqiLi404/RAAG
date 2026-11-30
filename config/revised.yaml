@@ -1,0 +1,18 @@
+# The improved method without the contact split (the loader's default when RAAG_CONFIG is unset; contact.yaml,
+# the improved method, builds on it, and the improved method's ablation arms run on it). On top of guided.yaml:
+#   * linear fusion: one policy sample per localize step, its translation blended with the clipped servo step
+#     toward the retrieved endpoint by the retrieval confidence (raag/method/localize_guide.py, _fuse_xyz;
+#     RAAG_FUSE_MODE wins). The sample is unguided, so the beta below matters only with fusion off;
+#   * the policy finishes: once RAAG's routine has ended without the task done, the frozen policy acts for the rest
+#     of the step budget (raag/method/episode.py, policy_finishes; RAAG_POLICY_FINISHES=0 turns it off).
+extends:
+  - guided.yaml
+
+localize:
+  guide:
+    guided_decode:
+      beta: ${oc.decode:${oc.env:RAAG_REG_BETA,10.0}}
+    fuse_mode: linear
+
+episode:
+  policy_finishes: true

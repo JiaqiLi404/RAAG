@@ -1,0 +1,10 @@
+# The paper's original method, REG variant (RAAG_CONFIG=guided): default.yaml with decode-time relational energy
+# guidance in localize, beta 30 (RAAG_REG_BETA overrides).
+extends:
+  - default.yaml
+
+localize:
+  guide:
+    guided_decode:
+      beta: ${oc.decode:${oc.env:RAAG_REG_BETA,30.0}}
+      dims: [1, 1, 1, 0, 0, 0, 0]

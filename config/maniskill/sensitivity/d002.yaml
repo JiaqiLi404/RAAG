@@ -1,0 +1,6 @@
+# Sensitivity of the paper's original method (guided.yaml): localize endpoint distance 0.04 -> 0.02 m.
+extends:
+  - ../../guided.yaml
+localize:
+  index:
+    endpoint_distance: 0.02

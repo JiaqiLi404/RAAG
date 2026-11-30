@@ -1,0 +1,8 @@
+# Ablation of the paper's original method (guided.yaml), -CG: the policy's chunks are not blended with the
+# memory's.
+extends:
+  - ../../guided.yaml
+
+localize:
+  guide:
+    use_gate: false

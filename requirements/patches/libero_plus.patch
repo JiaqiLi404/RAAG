@@ -1,0 +1,28 @@
+# This repository's changes to LIBERO-Plus at 4976dc30028e805ff8094b55501d532c48fec182, applied by
+# requirements/setup.sh: its init-state files load under torch>=2.6, and libero/ is a regular package, so that
+# `import libero` finds it before the LIBERO the venvs install.
+diff --git a/libero/libero/benchmark/__init__.py b/libero/libero/benchmark/__init__.py
+index 8156148..c4660b9 100644
+--- a/libero/libero/benchmark/__init__.py
++++ b/libero/libero/benchmark/__init__.py
+@@ -183,7 +183,7 @@ class Benchmark(abc.ABC):
+                 self.tasks[i].init_states_file,
+             )
+ 
+-        init_states = torch.load(init_states_path)
++        init_states = torch.load(init_states_path, weights_only=False)
+         return init_states
+     
+     def get_task_init_states(self, i):
+@@ -239,7 +239,7 @@ class Benchmark(abc.ABC):
+         
+         # print("====init_states_path=====", init_states_path)
+ 
+-        init_states = torch.load(init_states_path)
++        init_states = torch.load(init_states_path, weights_only=False)
+         if "_add_" in self.tasks[i].init_states_file or "_level" in self.tasks[i].init_states_file:
+             init_states = init_states.reshape(1, -1)
+         return init_states
+diff --git a/libero/__init__.py b/libero/__init__.py
+new file mode 100644
+index 0000000..e69de29

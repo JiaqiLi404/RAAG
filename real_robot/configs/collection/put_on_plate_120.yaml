@@ -1,0 +1,28 @@
+schema_version: 1
+extends: _base/so101_dual_camera.yaml
+
+# Leaf config: dataset identity, collection plan and task rules on top of the shared hardware base.
+dataset:
+  dataset_id: so101_raag_pick_place_v1
+  repo_id: local/so101_raag_pick_place
+  root: real_robot/outputs/datasets/so101_raag_pick_place
+  calibration_profile: real_robot/outputs/calibration_data/profiles/lab_20260813
+  note: Human demonstrations for downstream policy training; not a policy-success memory bank.
+
+recording:
+  success_rule: Object resting completely on the plate, gripper reopened, no human assistance, one clean grasp, and at least one second of post-release frames.
+
+scene_contract:
+  visible_task_objects: [carrot, banana, orange]
+  target_container: black_plate
+  rule: Keep all three task objects and exactly one plate visible. The instruction selects the target; the other two objects are untouched distractors.
+  distractor_placement: Vary distractors independently, keep them off the plate and separated from the target, and preserve a collision-free route.
+
+# 3 objects x 2 directions x 10 demonstrations = 60 episodes; the contract records the filename, so its 120 stays.
+batches:
+  - {episodes: [0, 9], purpose: training_demo, retrieval_group: put_on_plate, task_id: carrot_on_black_plate, instruction: "Put the carrot on the black plate.", object: carrot, object_prompt: "carrot", target: black_plate, target_prompt: "black plate", scene_cell: left_to_right, successful: true}
+  - {episodes: [10, 19], purpose: training_demo, retrieval_group: put_on_plate, task_id: carrot_on_black_plate, instruction: "Put the carrot on the black plate.", object: carrot, object_prompt: "carrot", target: black_plate, target_prompt: "black plate", scene_cell: right_to_left, successful: true}
+  - {episodes: [20, 29], purpose: training_demo, retrieval_group: put_on_plate, task_id: banana_on_black_plate, instruction: "Put the banana on the black plate.", object: banana, object_prompt: "banana", target: black_plate, target_prompt: "black plate", scene_cell: left_to_right, successful: true}
+  - {episodes: [30, 39], purpose: training_demo, retrieval_group: put_on_plate, task_id: banana_on_black_plate, instruction: "Put the banana on the black plate.", object: banana, object_prompt: "banana", target: black_plate, target_prompt: "black plate", scene_cell: right_to_left, successful: true}
+  - {episodes: [40, 49], purpose: training_demo, retrieval_group: put_on_plate, task_id: orange_on_black_plate, instruction: "Put the orange on the black plate.", object: orange, object_prompt: "orange", target: black_plate, target_prompt: "black plate", scene_cell: left_to_right, successful: true}
+  - {episodes: [50, 59], purpose: training_demo, retrieval_group: put_on_plate, task_id: orange_on_black_plate, instruction: "Put the orange on the black plate.", object: orange, object_prompt: "orange", target: black_plate, target_prompt: "black plate", scene_cell: right_to_left, successful: true}

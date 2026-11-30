@@ -1,0 +1,7 @@
+# Sensitivity of the paper's original method (guided.yaml): contour-IoU weight in the retrieval distance 0.4 -> 0.
+extends:
+  - ../../guided.yaml
+localize:
+  index:
+    weights:
+      iou: 0.0

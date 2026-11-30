@@ -1,0 +1,43 @@
+schema_version: 1
+extends: so101_dual_camera.yaml
+
+# Hardware configuration for the black-plate setup.
+lerobot:
+  robot:
+    type: so101_follower
+    port: COM3
+    id: follower_arm
+    # Motor calibration from the project profile, not LeRobot's ~/.cache default.
+    calibration_dir: real_robot/outputs/calibration_data/profiles/lab_20260813/motor
+    use_degrees: true
+    max_relative_target: null
+    motor_models:
+      shoulder_pan: sts3215
+      shoulder_lift: sts3250
+      elbow_flex: sts3250
+      wrist_flex: sts3215
+      wrist_roll: sts3215
+      gripper: sts3215
+    cameras:
+      top:
+        type: opencv
+        index_or_path: 1
+        width: 1280
+        height: 720
+        fps: 10
+        fourcc: MJPG
+        warmup_s: 5
+      # The gripper-mounted camera, although Windows names it "Integrated Webcam".
+      wrist:
+        type: opencv
+        index_or_path: 0
+        width: 1280
+        height: 720
+        fps: 10
+        fourcc: MJPG
+        warmup_s: 5
+  teleop:
+    type: so101_leader
+    port: COM4
+    id: leader_arm
+    calibration_dir: real_robot/outputs/calibration_data/profiles/lab_20260813/motor

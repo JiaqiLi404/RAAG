@@ -1,0 +1,10 @@
+# Retrieval-key ablation of the improved method (revised.yaml), -Shape: no contour IoU or elongation terms in the
+# localize retrieval (relation and orientation kept).
+extends:
+  - ../../revised.yaml
+
+localize:
+  index:
+    weights:
+      iou: 0.0
+      elong: 0.0

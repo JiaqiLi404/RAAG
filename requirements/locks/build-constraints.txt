@@ -1,0 +1,3 @@
+# Build-time pins for the locked packages that ship only sources (requirements/setup.sh passes this file as
+# --build-constraint): ruckig 0.17.3's build configuration predates scikit-build-core 0.10.
+scikit-build-core<0.10

@@ -1,0 +1,13 @@
+name: lerobot
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - pip
+  - pip:
+      - "lerobot[dataset,feetech]==0.6.1"
+      - "rerun-sdk>=0.24.0,<0.34.0"     # the preview of both cameras
+      - h5py>=3.10,<4
+      - scipy>=1.14,<2
+      - pytest>=8,<10
+      - json-numpy==2.1.1

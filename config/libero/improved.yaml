@@ -1,0 +1,10 @@
+# The improved method (D): the policy's own chunk (n=1, gate=9) pulled toward the memory's endpoint in the server's
+# sampling where c_ret is low (pull, pullgate; OpenVLA-OFT: its chunk blended toward it, fusew), and the memory's
+# contact (mcontact and its switches). On the protocol of frozen.yaml.
+# Read by raag.envs.libero.configs: scripts.eval_libero --raag-config improved.
+opts: gate=9+n=1+lockd=0.12+calib=exact+ownmem=1+langgt=1+pull=1+pullgate=0.7+mcontact=80+mevent=1+mcheck=1+mfast=1+mreplay=1+mzoner=0.3+mrel=100+pplan=1+dmed=1+trace=1
+guide_n: 8                                                   # the openpi server's GUIDE_N / GUIDE_STEP (the pull)
+guide_step: 0.5
+banks: {spatial: p1, object: p1, goal: p2, "10": p2}
+models:                                                      # (add: appended to opts)
+  oft: {add: fusew=0.5, replan: 8, guide_n: 0}               # (a deterministic head: no sampling to guide)

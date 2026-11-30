@@ -1,0 +1,118 @@
+schema_version: 1
+
+model:
+  unnorm_key: so101_raag_pick_place
+  action_dim: 6
+  action_chunk_size: 10
+  action_representation: discrete
+  action_space: delta
+  action_semantics: chunk_anchor_arm_delta_absolute_gripper_degrees
+  delta_reference: "arm: action[t+h]-qpos[t]; gripper: absolute action[t+h]"
+  num_images_in_input: 2
+  use_l1_regression: false
+  use_diffusion: false
+  use_film: true
+  use_proprio: true
+  lora_rank: 32
+  center_crop: true
+  export_image_size: 256
+
+# RAAG on the discrete head: SAM 3 on the first top frame, one retrieval, then guided selection
+# of the policy's approach prefix; memory actions are never sent.
+raag:
+  # Localization operator: blend (policy step blended with a servo step toward the recalled
+  # pose) or guidance (token-probability guidance, delta_guidance below).
+  localization: blend
+  # null: blend weight = retrieval confidence s_init * s_frame; a number in [0, 1] fixes it.
+  blend_weight: null
+  # Longest servo step per policy target, in metres.
+  servo_max_step_m: 0.02
+  memory_tag: v1
+  memory_split: train
+  endpoint_distance_m: 0.04
+  # Hand-off at the recalled pre-contact pose: XY within reached_error_m, at or below its
+  # height plus reached_z_error_m, orientation within reached_orientation_deg.
+  reached_error_m: 0.04
+  reached_z_error_m: 0.015
+  reached_orientation_deg: 50.0
+  # A guided prefix must beat the current pose by this much, else the safe OFT top-1 runs.
+  min_improvement_m: 0.0
+  near_xy_m: 0.04
+  orientation_weight: 0.05
+  localize_horizon: 10
+  # After the hand-off: actions per query, extended through a planned close.
+  interaction_open_loop: 5
+  # A gripper target this far below the current opening counts as close intent.
+  interaction_close_intent_min_drop_deg: 5.0
+  # Closing targets are masked until the tool comes this near; then the gripper is the policy's.
+  gripper_release_distance_m: 0.02
+  distant_gripper_open_min_deg: 25.0
+  sam3_timeout_s: 300
+  # First-frame SAM 3 phrase per object for a memory converted from simulation, which records none
+  # (default: TRACK_PHRASES); a memory of the robot is asked with the phrase it was built with.
+  sam3_phrases:
+    carrot: tapered carrot toy on the table
+  visualization:
+    enabled: true
+    host: 127.0.0.1
+    port: 8790
+    auto_open_browser: true
+  # Particle guidance of the discrete tokens (localization: guidance).
+  delta_guidance:
+    particles: 64
+    branches_per_particle: 8
+    beta: 50.0
+    temperature: 1.0
+    top_k: 64
+    energy_scale_m: 0.05
+    seed: 404
+
+robot:
+  hardware_config: real_robot/configs/collection/_base/so101_dual_camera.yaml
+  joint_names:
+    - shoulder_pan
+    - shoulder_lift
+    - elbow_flex
+    - wrist_flex
+    - wrist_roll
+    - gripper
+
+evaluation:
+  fps: 10
+  # Each policy target is reached through this many 10 Hz linear substeps.
+  action_interpolation_steps: 2
+  # Actions executed from each 10-step chunk before the next query.
+  open_loop_steps: 10
+  max_steps: 600
+  request_timeout_s: 300
+  log_root: real_robot/outputs/eval_logs
+  # Save the RGB inputs and state of every policy query.
+  save_query_frames: true
+  # Freshness limits of the camera frames sent with a query.
+  max_camera_frame_age_ms: 1500
+  max_camera_pair_skew_ms: 800
+  # A chunk is discarded and re-queried if the arm moved more than this during inference.
+  max_inference_state_drift_deg: 15.0
+  max_stale_requeries: 10
+  # At a decisive close, hold until the encoders show the close or stable contact, then lift.
+  gripper_close_sync:
+    enabled: true
+    open_command_min_deg: 25.0
+    close_command_max_deg: 20.0
+    min_travel_deg: 1.0
+    target_tolerance_deg: 5.0
+    stable_delta_deg: 1.5
+    stable_samples: 2
+    poll_period_s: 0.05
+    settle_s: 0.5
+    timeout_s: 8.0
+
+safety:
+  # Software joint envelope; wrist_roll keeps its cable-safe travel limit.
+  action_min_deg: [-75.0, -115.0, -110.0, -110.0, -84.9, 0.0]
+  action_max_deg: [75.0, 110.0, 110.0, 115.0, 144.5, 100.0]
+  # Targets up to this far outside the envelope are clipped back; farther ones are rejected.
+  bound_tolerance_deg: 10.0
+  # Largest jump between consecutive targets (clipped within the tolerance, rejected beyond).
+  max_delta_deg: [20.0, 40.0, 40.0, 35.0, 45.0, 50.0]
+  delta_tolerance_deg: 10.0
