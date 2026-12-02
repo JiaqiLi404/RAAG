@@ -18,13 +18,13 @@ there.**
   SimplerEnv Bridge: 1.0% → 40.6%), by 2 to 6 points for the strongest, π0.5 and OpenVLA-OFT-PPO. On a real SO-ARM101 arm, success with an unseen plate rises from 10.0% to 56.7%.
 
 <p align="center">
-  <img src="docs/assets/examples/maniskill_position.gif" width="100%" alt="ManiSkill3, the can at an unseen position: the frozen OpenVLA-OFT goes to the plate empty-handed; with RAAG it grasps the can the way it was grasped in another scene, next to the plate">
+  <img src="docs/assets/examples/maniskill_position.gif" width="100%" alt="ManiSkill3, a pipe at an unseen position: the frozen OpenVLA-OFT goes to the plate empty-handed; with RAAG it grasps the pipe the way a potted plant was grasped in another scene">
 </p>
 
 <p align="center"><em>
-ManiSkill3, the can at an unseen position (seed 23). Left: the frozen policy goes
-to the plate empty-handed. Middle: with RAAG it grasps the can and places it. Right: the success RAAG recalled. The
-closing still shows the shared gripper–object relation.
+ManiSkill3, a pipe at an unseen position (seed 20). Left: the frozen policy goes
+to the plate empty-handed. Middle: with RAAG it grasps the pipe and places it. Right: the success RAAG recalled, with a
+potted plant. The closing still shows the shared gripper–object relation.
 </em></p>
 
 ## Method
