@@ -32,10 +32,10 @@ localize:
 grasp:
   enabled: true         # run the grasp stage after localize
   policy_competence:    # fraction of training cells where the policy's own memory collection succeeded
-    oft-base: 0.227
+    oft-base: 0.555
     oft-grpo: 0.984
     oft-ppo: 0.992
-  competence_min: 0.5   # executor auto: a policy with at least this competence alternates the contact
+  competence_min: 0.9   # executor auto: a policy with at least this competence alternates the contact
   executor: memory      # memory: the memory-vote grasp makes the contact; alternate: the policy on attempts 1 and 3
   #                       (the memory grasp takes over when it does not close), the memory grasp on attempt 2;
   #                       auto: alternate or memory by competence_min

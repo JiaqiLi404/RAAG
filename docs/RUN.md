@@ -41,8 +41,6 @@ The options of `scripts.eval_retrieval` that you may want to change:
 `python -m scripts.eval_retrieval --help` lists the others. A run writes its records at the end: a run that stops starts
 over, so split a long one with `--shard`.
 
-<!-- The OpenVLA-OFT rows are being rerun, their numbers follow. -->
-
 ## LIBERO-Plus
 
 LIBERO-Plus changes each original LIBERO task in seven ways. The test set is 560 of its tasks, two for every kind of
@@ -139,7 +137,7 @@ failure, so OOD is not their mean.
 
 | policy | ID | Position | Appearance | Adjacent | **OOD** | reproduce |
 |---|---|---|---|---|---|---|
-| OpenVLA-OFT | – | – | – | – | – | `RAAG_CONFIG=contact python -m \`<br>`scripts.eval_retrieval \`<br>`--source failure_bench \`<br>`--policy oft-base \`<br>`--memory-per-cell 1 --ne 4 \`<br>`--label main` |
+| OpenVLA-OFT | 35.9&nbsp;→&nbsp;**59.4** | 14.9&nbsp;→&nbsp;**56.5** | 17.0&nbsp;→&nbsp;**64.4** | 33.4&nbsp;→&nbsp;**61.1** | 22.7&nbsp;→&nbsp;**58.3** | `RAAG_CONFIG=contact python -m \`<br>`scripts.eval_retrieval \`<br>`--source failure_bench \`<br>`--policy oft-base \`<br>`--memory-per-cell 1 --ne 4 \`<br>`--label main` |
 | OpenVLA-OFT-GRPO | 62.2&nbsp;→&nbsp;**68.8** | 43.5&nbsp;→&nbsp;**64.9** | 43.9&nbsp;→&nbsp;**72.3** | 51.7&nbsp;→&nbsp;**60.5** | 45.7&nbsp;→&nbsp;**62.6** | `RAAG_CONFIG=contact python -m \`<br>`scripts.eval_retrieval \`<br>`--source failure_bench \`<br>`--policy oft-grpo \`<br>`--memory-per-cell 1 --ne 4 \`<br>`--label main` |
 | OpenVLA-OFT-PPO | **84.3**&nbsp;→&nbsp;78.1 | 64.9&nbsp;→&nbsp;**73.4** | 65.5&nbsp;→&nbsp;**72.9** | 70.9&nbsp;→&nbsp;70.9 | 67.8&nbsp;→&nbsp;**70.7** | `RAAG_CONFIG=contact python -m \`<br>`scripts.eval_retrieval \`<br>`--source failure_bench \`<br>`--policy oft-ppo \`<br>`--memory-per-cell 1 --ne 4 \`<br>`--label main` |
 
@@ -156,7 +154,7 @@ Success rate (%), frozen policy → with RAAG:
 
 | policy | ID | Vision | Semantic | Execution | **OOD** | reproduce |
 |---|---|---|---|---|---|---|
-| OpenVLA-OFT | – | – | – | – | – | `RAAG_CONFIG=contact python -m \`<br>`scripts.eval_retrieval \`<br>`--source official \`<br>`--policy oft-base \`<br>`--memory-per-cell 1 --ne 4 \`<br>`--label main` |
+| OpenVLA-OFT | 45.3&nbsp;→&nbsp;**75.0** | 40.6&nbsp;→&nbsp;**76.2** | 26.2&nbsp;→&nbsp;**69.7** | 20.8&nbsp;→&nbsp;**59.9** | 29.2&nbsp;→&nbsp;**68.6** | `RAAG_CONFIG=contact python -m \`<br>`scripts.eval_retrieval \`<br>`--source official \`<br>`--policy oft-base \`<br>`--memory-per-cell 1 --ne 4 \`<br>`--label main` |
 | OpenVLA-OFT-GRPO | **90.9**&nbsp;→&nbsp;85.9 | 78.7&nbsp;→&nbsp;**84.7** | 57.1&nbsp;→&nbsp;**68.8** | 39.5&nbsp;→&nbsp;**62.5** | 58.4&nbsp;→&nbsp;**72.0** | `RAAG_CONFIG=contact python -m \`<br>`scripts.eval_retrieval \`<br>`--source official \`<br>`--policy oft-grpo \`<br>`--memory-per-cell 1 --ne 4 \`<br>`--label main` |
 | OpenVLA-OFT-PPO | **96.4**&nbsp;→&nbsp;90.6 | 89.2&nbsp;→&nbsp;**92.8** | 69.4&nbsp;→&nbsp;**80.0** | 71.5&nbsp;→&nbsp;**74.0** | 76.7&nbsp;→&nbsp;**82.3** | `RAAG_CONFIG=contact python -m \`<br>`scripts.eval_retrieval \`<br>`--source official \`<br>`--policy oft-ppo \`<br>`--memory-per-cell 1 --ne 4 \`<br>`--label main` |
 
@@ -202,7 +200,8 @@ python -m analysis.table_baselines --arm main
 ```
 
 The frozen policy's rate moves by a few points from run to run, so the frozen rates above are the mean over repeated runs
-(16 for GRPO, 14 for PPO). `--frozen-mean --list-runs` averages your own runs in the same way, over the labels that are
+(16 for GRPO, 14 for PPO); OpenVLA-OFT's come from one run on a 24 GB GPU, since a second one repeated every outcome.
+`--frozen-mean --list-runs` averages your own runs in the same way, over the labels that are
 complete on both benchmarks. The ablations:
 
 ```bash

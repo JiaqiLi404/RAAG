@@ -141,6 +141,12 @@ def test_root_methods_and_overlays_keep_their_values(name, beta):
     assert _fuse_mode(cfg) == ""
 
 
+def test_contact_alternates_for_the_rl_policies_and_leaves_the_base_to_the_memory_grasp():
+    grasp = load_retrieval_config("contact")[0]["grasp"]
+    alternating = {name for name, c in grasp["policy_competence"].items() if c >= grasp["competence_min"]}
+    assert alternating == {"oft-grpo", "oft-ppo"}
+
+
 def test_revised_is_guided_at_beta_10_with_linear_fusion(monkeypatch):
     revised, _ = load_retrieval_config("revised")
     monkeypatch.setenv("RAAG_REG_BETA", "10")

@@ -13,9 +13,9 @@ there.**
   foresight a world model would have to predict, recalled here from an actual success. One success thus serves another
   object, appearance or position.
 - **Training-free, across action heads.** The policy stays frozen and is called about as often as without RAAG; RAAG nudges the policy's own actions toward the target, whether they are tokens, flow-matching samples or regression outputs.
-- **Consistent gains, largest for weak policies.** All nine
-  policy–benchmark pairs below improve: by about 40 points where the frozen policy is weakest (OpenVLA-7B on
-  SimplerEnv Bridge: 1.0% → 40.6%), by 2 to 6 points for the strongest, π0.5 and OpenVLA-OFT-PPO. On a real SO-ARM101 arm, success with an unseen plate rises from 10.0% to 56.7%.
+- **Consistent gains, largest for weak policies.** All eleven
+  policy–benchmark pairs below improve: by 36 to 40 points where the frozen policy is weakest (OpenVLA-OFT under
+  ManiSkill3's unseen conditions: 29.2% → 68.6%), by 2 to 6 points for the strongest, π0.5 and OpenVLA-OFT-PPO. On a real SO-ARM101 arm, success with an unseen plate rises from 10.0% to 56.7%.
 
 <p align="center">
   <img src="docs/assets/examples/maniskill_position.gif" width="100%" alt="ManiSkill3, a pipe at an unseen position: the frozen OpenVLA-OFT goes to the plate empty-handed; with RAAG it grasps the pipe the way a potted plant was grasped in another scene">
@@ -109,8 +109,6 @@ episode. Simulation results come from this repository's improved version of the 
 ([docs/IMPROVED.md](docs/IMPROVED.md) compares the two; both are runnable). OpenVLA-OFT-GRPO and -PPO are OpenVLA-OFT
 after reinforcement learning on ManiSkill3 ([RLinf](https://github.com/RLinf/RLinf)).
 
-<!-- The OpenVLA-OFT rows of FailureBench and ManiSkill3 are being rerun, their numbers follow. -->
-
 | Benchmark | Policy | Without | **With RAAG** |
 |---|---|---|---|
 | **LIBERO-Plus**<br><sub>camera, robot, language, light,<br>background, noise and layout changes</sub> | π0 | 50.8 | **63.3** |
@@ -118,10 +116,10 @@ after reinforcement learning on ManiSkill3 ([RLinf](https://github.com/RLinf/RLi
 | | OpenVLA-OFT | 70.4 | **80.9** |
 | **SimplerEnv Bridge**<br><sub>real-to-sim tasks on a WidowX arm</sub> | OpenVLA-7B | 1.0 | **40.6** |
 | | SpatialVLA | 42.7 | **62.5** |
-| **FailureBench**<br><sub>out of distribution, each episode starting<br>from a state of a failed OpenVLA-OFT episode</sub> | OpenVLA-OFT | – | – |
+| **FailureBench**<br><sub>out of distribution, each episode starting<br>from a state of a failed OpenVLA-OFT episode</sub> | OpenVLA-OFT | 22.7 | **58.3** |
 | | OpenVLA-OFT-GRPO | 45.7 | **62.6** |
 | | OpenVLA-OFT-PPO | 67.8 | **70.7** |
-| **ManiSkill3**<br><sub>unseen objects, backgrounds,<br>instructions, distractors, positions</sub> | OpenVLA-OFT | – | – |
+| **ManiSkill3**<br><sub>unseen objects, backgrounds,<br>instructions, distractors, positions</sub> | OpenVLA-OFT | 29.2 | **68.6** |
 | | OpenVLA-OFT-GRPO | 58.4 | **72.0** |
 | | OpenVLA-OFT-PPO | 76.7 | **82.3** |
 

@@ -179,7 +179,7 @@ def _contact_executor(cfg, guide, gguide):
     if executor == "auto":
         name = getattr(guide.policy, "name", "")
         comp = float((cfg["grasp"].get("policy_competence") or {}).get(name, 0.0))
-        executor = "alternate" if comp >= float(cfg["grasp"].get("competence_min", 0.5)) else "memory"
+        executor = "alternate" if comp >= float(cfg["grasp"]["competence_min"]) else "memory"
         if (name, executor) not in _CONTACT_SAID:   # logged once per process
             _CONTACT_SAID.add((name, executor))
             print(f"[contact] policy {name!r}: competence prior {comp:.3f} -> grasp.executor {executor}", flush=True)
