@@ -1,189 +1,200 @@
 # Running
 
-An evaluation takes a frozen policy and plays a benchmark's episodes twice: once with the policy alone, once with RAAG on
-top of it. Both start from the same states, get the same number of steps, and are scored on their own. On SimplerEnv
-Bridge, FailureBench and ManiSkill3, RAAG's control decisions read object masks, the robot's proprioception, forward
-kinematics and the camera calibration; simulator poses are used for scoring only.
-
-Before the first run: the environments ([INSTALL.md](INSTALL.md)) and the models, datasets and memories
-([DATA.md](DATA.md)). Every command below runs from the repository root, after `source requirements/activate.sh
-<benchmark>` (`libero-plus`, `simpler` or `maniskill`) in the same shell.
+Each evaluation tests the policy alone and with RAAG from the same starting states and with the same step budget.
+Each attempt is scored separately. The tables below pair the **Policy alone** baselines from our paper with the
+**With RAAG** results we measured using this repository.
 
 ## Run an evaluation
 
-| file | benchmark |
+Run the commands from the repository root after [installing the environment](INSTALL.md) and
+[downloading the files for your benchmark](DATA.md). Each example below uses the released memory. If you collected
+your own, the [memory guide](MEMORY.md) shows how to test it.
+
+| Benchmark | How to start |
 |---|---|
-| [`scripts/eval_libero.py`](../scripts/eval_libero.py) | LIBERO-Plus: one suite, with the policy alone or with RAAG, as a client of a server that runs the policy |
-| [`scripts/eval_retrieval.py`](../scripts/eval_retrieval.py) | SimplerEnv Bridge, FailureBench, ManiSkill3: every episode, with the policy alone and with RAAG |
+| [FailureBench](#failurebench) or [ManiSkill3](#maniskill3) | Use one terminal. For a two-state FailureBench test, see the [README quick start](../README.md#quick-start). |
+| [SimplerEnv Bridge](#simplerenv-bridge) | Use one terminal. One command per task runs the policy alone and with RAAG. |
+| [LIBERO-Plus](#libero-plus) | Start the policy server in one terminal and run the simulator in a second terminal. |
 
-Each writes one record per episode; when a run has ended, the tables are read from the records
-([From the records to the tables](#from-the-records-to-the-tables), after the benchmarks).
+On ManiSkill3 and FailureBench, `--ne 4` runs four episodes side by side on a 24 GB GPU. Use `--ne 8` on a 48 GB GPU.
+Run `python -m scripts.eval_retrieval --help` for the full option list.
 
-A first try, two episodes of one condition with both arms, about ten minutes (mostly the loading of the model):
-
-```bash
-source requirements/activate.sh maniskill
-RAAG_CONFIG=contact python -m scripts.eval_retrieval --source official --policy oft-grpo --memory-per-cell 1 \
-    --only VisionImage --n 2 --ne 2 --label try
-python -m analysis.table_baselines --arm try --policies oft-grpo
-```
-
-The options of `scripts.eval_retrieval` that you may want to change:
-
-| option | values |
-|---|---|
-| `--source` | `official` (fresh starts) or `failure_bench` (starts from saved failure states) |
-| `--policy` | `oft-base`, `oft-grpo`, `oft-ppo`; for SimplerEnv `simpler-openvla`, `simpler-spatialvla` |
-| `--label` | the name of the run, in its result files: give every run its own |
-| `--ne` | episodes played side by side: 4 on a 24 GB GPU, 8 on a 48 GB GPU |
-| `--shard r/n` | plays part `r` of `n`, so that a benchmark spreads over several GPUs, one process each |
-
-`python -m scripts.eval_retrieval --help` lists the others. A run writes its records at the end: a run that stops starts
-over, so split a long one with `--shard`.
+On ManiSkill3, FailureBench and SimplerEnv, RAAG uses object masks, robot sensors, forward kinematics and camera
+calibration to choose actions. It uses simulator object poses only for scoring.
 
 ## LIBERO-Plus
 
-LIBERO-Plus changes each original LIBERO task in seven ways. The test set is 560 of its tasks, two for every kind of
-change and original task, one episode each. RAAG's memory: 604 successful episodes of π0.5 on the unchanged tasks, shared
-by the three policies. Two programs run, in two terminals; the frozen policy and RAAG are two commands.
+The test covers 560 tasks across seven kinds of changes to the original LIBERO tasks. All three policies use the same
+604 successful π0.5 episodes as memory.
 
-**Terminal 1, the server** with the policy (leave it running; it prints `serving …` with its port when it is ready). For
-π0.5 and π0, and for OpenVLA-OFT:
+**Terminal 1. Start one policy server and leave it running.** For π0.5, use the command below. For π0, change
+`pi05_libero` to `pi0_libero`. Wait until the server prints `serving` and its port.
 
 ```bash
 source requirements/activate.sh libero-plus
-# π0.5 (π0: --config pi0_libero); --guide-n and --guide-step let RAAG guide the policy's sampling
 PYTHONPATH=third_party/pyoverlay_openpi_torch:third_party/openpi_clean/src:third_party/openpi_clean/packages/openpi-client/src:$PWD \
   python -m raag.envs.libero.serving.openpi_server --config pi05_libero --port 8000 --batch 8 --guide-n 8 --guide-step 0.5
 ```
+
+For OpenVLA-OFT, use its own server in terminal 1.
 
 ```bash
 source requirements/activate.sh libero-plus
 PYTHONPATH=$PWD "${VENV_ROOT:-.}/.venv-openvla-oft/bin/python" -m raag.envs.libero.serving.oft_server --port 8000
 ```
 
-**Terminal 2, the clients** with the simulator (the commands of the table, four at once, one per suite):
+**Terminal 2. Run the four suites with each method.** Set `model` to match your server (`pi05`, `pi0` or `oft`).
+Leave `bank` empty for the released banks. For your own collection, set `bank=outputs/memory/libero/mine` and use
+a new result tag, such as `tag=mine_full`.
 
 ```bash
 source requirements/activate.sh libero-plus
 export PYTHONPATH=third_party/pyoverlay_mujoco332:third_party/pyoverlay_plus:$PWD
+model=pi05
+tag=1
+bank=""
+for method in frozen improved; do
+  for suite in spatial object goal 10; do
+    python -m scripts.eval_libero --suite "${suite}_plus" --plus-per 2 --n-init 1 --server 127.0.0.1:8000 \
+        --model "$model" --raag-config "$method" --raag-bank "$bank" --policy "${model}_${method}" --tag "$tag" &
+  done
+  wait
+done
 ```
 
-Success rate (%), by kind of change, frozen policy → with RAAG:
+Rerun with the same tag to resume after an interruption. Use a new tag for an independent run.
 
-<table>
-<tr><th>policy</th><th>Camera</th><th>Robot</th><th>Language</th><th>Light</th><th>Background</th><th>Noise</th><th>Layout</th><th>all</th></tr>
-<tr><td><b>π0</b></td><td>17.8 → <b>48.8</b></td><td>13.4 → <b>32.5</b></td><td>59.7 → <b>70.3</b></td><td>91.2 → <b>91.9</b></td><td>87.2 → <b>90.6</b></td><td>20.6 → <b>38.8</b></td><td>65.9 → <b>70.6</b></td><td>50.8 → <b>63.3</b></td></tr>
-<tr><td colspan="9"><b>reproduce</b>: terminal 1, the openpi server with <code>--config pi0_libero</code>; terminal 2, the frozen policy:<pre>for s in spatial object goal 10; do
-  python -m scripts.eval_libero --suite ${s}_plus --plus-per 2 --n-init 1 \
-    --server 127.0.0.1:8000 --model pi0 --raag-config frozen \
-    --policy pi0_frozen --tag 1 &amp;
-done; wait</pre>and RAAG:<pre>for s in spatial object goal 10; do
-  python -m scripts.eval_libero --suite ${s}_plus --plus-per 2 --n-init 1 \
-    --server 127.0.0.1:8000 --model pi0 --raag-config improved \
-    --policy pi0_improved --tag 1 &amp;
-done; wait</pre></td></tr>
-<tr><td><b>π0.5</b></td><td>72.9 → <b>77.0</b></td><td>86.8 → <b>89.8</b></td><td>85.7 → <b>88.4</b></td><td><b>97.5</b> → 97.0</td><td>98.2 → <b>98.6</b></td><td>83.0 → <b>87.0</b></td><td>85.9 → <b>87.0</b></td><td>87.1 → <b>89.2</b></td></tr>
-<tr><td colspan="9"><b>reproduce</b>: terminal 1, the openpi server with <code>--config pi05_libero</code>; terminal 2, the frozen policy:<pre>for s in spatial object goal 10; do
-  python -m scripts.eval_libero --suite ${s}_plus --plus-per 2 --n-init 1 \
-    --server 127.0.0.1:8000 --model pi05 --raag-config frozen \
-    --policy pi05_frozen --tag 1 &amp;
-done; wait</pre>and RAAG:<pre>for s in spatial object goal 10; do
-  python -m scripts.eval_libero --suite ${s}_plus --plus-per 2 --n-init 1 \
-    --server 127.0.0.1:8000 --model pi05 --raag-config improved \
-    --policy pi05_improved --tag 1 &amp;
-done; wait</pre></td></tr>
-<tr><td><b>OpenVLA-OFT</b></td><td>57.5 → <b>62.5</b></td><td>32.5 → <b>65.0</b></td><td>86.2 → <b>92.5</b></td><td>93.8 → <b>95.0</b></td><td>83.8 → <b>95.0</b></td><td>76.2 → <b>86.2</b></td><td>62.5 → <b>70.0</b></td><td>70.4 → <b>80.9</b></td></tr>
-<tr><td colspan="9"><b>reproduce</b>: terminal 1, OpenVLA-OFT's server; terminal 2, the frozen policy:<pre>for s in spatial object goal 10; do
-  python -m scripts.eval_libero --suite ${s}_plus --plus-per 2 --n-init 1 \
-    --server 127.0.0.1:8000 --model oft --raag-config frozen \
-    --policy oft_frozen --tag 1 &amp;
-done; wait</pre>and RAAG:<pre>for s in spatial object goal 10; do
-  python -m scripts.eval_libero --suite ${s}_plus --plus-per 2 --n-init 1 \
-    --server 127.0.0.1:8000 --model oft --raag-config improved \
-    --policy oft_improved --tag 1 &amp;
-done; wait</pre></td></tr>
-</table>
+The **Policy alone** rows show the success rates (%) from [Table 1 of our paper](https://arxiv.org/html/2611.41672v1#S4.T1).
+We tested RAAG on a 560-task subset, with four runs for π0, seven for π0.5 and one for OpenVLA-OFT.
+To compare both settings on the same tasks, use the two scores from your own run.
 
-Each π0 and π0.5 row is the mean over several runs (π0: 4, π0.5: 7; the frozen rows likewise): their rates move by a few
-points from run to run, so run each method more than once, under tags `1`, `2`, … OpenVLA-OFT repeats almost every
-episode on one GPU type, so one run each. A stopped run is continued by the same command: episodes that are already
-recorded are skipped. `--shard i/n` splits a suite over more clients. The harness's other options are in
-[raag/envs/libero/README.md](../raag/envs/libero/README.md).
+| Policy | Setting | Camera | Robot | Language | Light | Background | Noise | Layout | **All** |
+|---|---|---|---|---|---|---|---|---|---|
+| π0 | Policy alone | 17.3 | 6.7 | 63.6 | 86.5 | 82.1 | 17.6 | 74.2 | 46.3 |
+| | **With RAAG** | 48.8 | 32.5 | 70.3 | 91.9 | 90.6 | 38.8 | 70.6 | **63.3** |
+| π0.5 | Policy alone | 75.4 | 77.5 | 85.6 | 96.9 | 94.6 | 89.7 | 85.7 | 85.7 |
+| | **With RAAG** | 77.0 | 89.8 | 88.4 | 97.0 | 98.6 | 87.0 | 87.0 | **89.2** |
+| OpenVLA-OFT (L1) | Policy alone | 56.4 | 31.9 | 79.5 | 88.7 | 93.3 | 75.8 | 74.2 | 69.6 |
+| | **With RAAG** | 62.5 | 65.0 | 92.5 | 95.0 | 95.0 | 86.2 | 70.0 | **80.9** |
+
+The π0 baseline (46.3%) comes from a [public rerun of the official checkpoint](https://github.com/sylvestf/LIBERO-plus/issues/61)
+with replanning every five steps. [Zhang et al.](https://arxiv.org/html/2603.22078v1#S3.T4) report the π0.5 baseline, and the
+[LIBERO-Plus leaderboard](https://github.com/sylvestf/LIBERO-plus#-libero-plus-benchmark-leaderboard) lists the OpenVLA-OFT result for the L1 head.
+
+If [several clients share a policy server](../raag/envs/libero/README.md#running), use `--shard i/n` to split a suite among them.
 
 ## SimplerEnv Bridge
 
-Four WidowX tasks in SimplerEnv's visual-matching setting, 24 official configurations each. RAAG's memory: 37 successful
-episodes of SpatialVLA, shared by both policies. One command plays both arms, the frozen policy and RAAG, from the same starts; one
-policy takes about an hour on a 48 GB GPU.
+The two policies share 37 successful SpatialVLA episodes. Each policy runs four tasks from 24 starting layouts per
+task, once alone and once with RAAG. Allow about one hour per policy on a 48 GB GPU.
 
-Success rate (%), frozen policy → with RAAG; the average is over the four tasks:
+The example runs OpenVLA-7B. For SpatialVLA, set `policy=simpler-spatialvla` and `label=svla`. For your own bank,
+set `memory=my_svla` and choose a new label.
 
-| policy | Spoon | Carrot | Stack | Eggplant | **average** | reproduce |
+```bash
+source requirements/activate.sh simpler
+policy=simpler-openvla
+label=openvla
+memory=v1_svla
+for task in spoon_cloth carrot_plate stack_cube eggplant_basket; do
+  RAAG_DATASET=simpler_bridge RAAG_CONFIG=simpler/revised python -m scripts.eval_retrieval \
+      --scene simpler --policy "$policy" --source official --only "$task" --memory-cells "$task" \
+      --memory-tag "$memory" --n 24 --ne 1 --label "${label}_${task}"
+done
+python -m analysis.table_simpler --policy "$policy" --label "$label"
+```
+
+The **Policy alone** rows show the success rates (%) from [Table 13 of our paper](https://arxiv.org/html/2611.41672v1#A9.T13).
+They match [SpatialVLA's WidowX results](https://arxiv.org/html/2501.15830v1#S4.T2). Our paper averages three runs.
+Here we ran each policy with RAAG once. Each run covers 24 episodes per task, and the last column averages the four tasks.
+
+| Policy | Setting | Spoon | Carrot | Stack | Eggplant | **Average** |
 |---|---|---|---|---|---|---|
-| OpenVLA-7B | 0.0&nbsp;→&nbsp;**20.8** | 0.0&nbsp;→&nbsp;**50.0** | 0.0&nbsp;→&nbsp;**16.7** | 4.2&nbsp;→&nbsp;**75.0** | 1.0&nbsp;→&nbsp;**40.6** | `for task in spoon_cloth carrot_plate \`<br>`stack_cube eggplant_basket; do \`<br>`RAAG_DATASET=simpler_bridge \`<br>`RAAG_CONFIG=simpler/revised \`<br>`python -m scripts.eval_retrieval \`<br>`--scene simpler \`<br>`--policy simpler-openvla \`<br>`--memory-tag v1_svla \`<br>`--memory-cells $task \`<br>`--source official --only $task \`<br>`--n 24 --ne 1 \`<br>`--label openvla_$task; done` |
-| SpatialVLA | 16.7&nbsp;→&nbsp;**29.2** | 25.0&nbsp;→&nbsp;**83.3** | 33.3&nbsp;→&nbsp;**37.5** | 95.8&nbsp;→&nbsp;**100.0** | 42.7&nbsp;→&nbsp;**62.5** | `for task in spoon_cloth carrot_plate \`<br>`stack_cube eggplant_basket; do \`<br>`RAAG_DATASET=simpler_bridge \`<br>`RAAG_CONFIG=simpler/revised \`<br>`python -m scripts.eval_retrieval \`<br>`--scene simpler \`<br>`--policy simpler-spatialvla \`<br>`--memory-tag v1_svla \`<br>`--memory-cells $task \`<br>`--source official --only $task \`<br>`--n 24 --ne 1 \`<br>`--label spatialvla_$task; done` |
+| OpenVLA-7B | Policy alone | 0.0 | 0.0 | 0.0 | 4.1 | 1.0 |
+| | **With RAAG** | 20.8 | 50.0 | 16.7 | 75.0 | **40.6** |
+| SpatialVLA | Policy alone | 16.7 | 25.0 | 29.2 | 100.0 | 42.7 |
+| | **With RAAG** | 29.2 | 83.3 | 37.5 | 100.0 | **62.5** |
 
 ## FailureBench
 
-Starts from 856 states in which a frozen OpenVLA-OFT had failed (up to 64 of each condition): an object toppled or
-flipped (*Appearance*), an object touching another (*Adjacent*), an object in an unusual position (*Position*). RAAG's
-memory is that of ManiSkill3. One command plays both arms, the frozen policy and RAAG, from the same starts; one policy
-takes about 8 hours on one 24 GB GPU, about 4 on a 48 GB GPU.
+FailureBench uses the ManiSkill3 memory and starts from 856 saved failures (up to 64 per condition).
+If you already have the ManiSkill3 assets, add the saved states with `bash requirements/download.sh datasets failurebench`.
 
-Success rate (%), frozen policy → with RAAG. **OOD** is computed as on ManiSkill3, over the groups of conditions (Vision,
-Semantic, Execution); the columns *Position*, *Appearance* and *Adjacent* group the same episodes by the type of their
-failure, so OOD is not their mean.
+Run the example for OpenVLA-OFT-GRPO. Use `oft-ppo` or `oft-base` for the other policies after downloading their
+checkpoints. For your own memory, change `--memory-tag v1` to `--memory-tag mine` and choose a new label.
 
-| policy | ID | Position | Appearance | Adjacent | **OOD** | reproduce |
+```bash
+source requirements/activate.sh maniskill
+RAAG_CONFIG=contact python -m scripts.eval_retrieval --source failure_bench --policy oft-grpo \
+    --memory-tag v1 --memory-per-cell 1 --ne 4 --label main
+```
+
+Allow about 8 hours per policy on a 24 GB GPU or 4 hours on a 48 GB GPU.
+
+The **Policy alone** rows show the FailureBench success rates (%) from [Table 2 of our paper](https://arxiv.org/html/2611.41672v1#S4.T2).
+Position, Appearance and Adjacent group failures by what happened to the object.
+The OOD score averages the Vision, Semantic and Execution condition groups.
+
+| Policy | Setting | ID | Position | Appearance | Adjacent | **OOD** |
 |---|---|---|---|---|---|---|
-| OpenVLA-OFT | 35.9&nbsp;→&nbsp;**59.4** | 14.9&nbsp;→&nbsp;**56.5** | 17.0&nbsp;→&nbsp;**64.4** | 33.4&nbsp;→&nbsp;**61.1** | 22.7&nbsp;→&nbsp;**58.3** | `RAAG_CONFIG=contact python -m \`<br>`scripts.eval_retrieval \`<br>`--source failure_bench \`<br>`--policy oft-base \`<br>`--memory-per-cell 1 --ne 4 \`<br>`--label main` |
-| OpenVLA-OFT-GRPO | 62.2&nbsp;→&nbsp;**68.8** | 43.5&nbsp;→&nbsp;**64.9** | 43.9&nbsp;→&nbsp;**72.3** | 51.7&nbsp;→&nbsp;**60.5** | 45.7&nbsp;→&nbsp;**62.6** | `RAAG_CONFIG=contact python -m \`<br>`scripts.eval_retrieval \`<br>`--source failure_bench \`<br>`--policy oft-grpo \`<br>`--memory-per-cell 1 --ne 4 \`<br>`--label main` |
-| OpenVLA-OFT-PPO | **84.3**&nbsp;→&nbsp;78.1 | 64.9&nbsp;→&nbsp;**73.4** | 65.5&nbsp;→&nbsp;**72.9** | 70.9&nbsp;→&nbsp;70.9 | 67.8&nbsp;→&nbsp;**70.7** | `RAAG_CONFIG=contact python -m \`<br>`scripts.eval_retrieval \`<br>`--source failure_bench \`<br>`--policy oft-ppo \`<br>`--memory-per-cell 1 --ne 4 \`<br>`--label main` |
+| OpenVLA-OFT | Policy alone | 18.8 | 7.1 | 12.2 | 19.9 | 13.1 |
+| | **With RAAG** | 59.4 | 56.5 | 64.4 | 61.1 | **58.3** |
+| OpenVLA-OFT-GRPO | Policy alone | 62.5 | 44.8 | 46.8 | 52.7 | 48.2 |
+| | **With RAAG** | 68.8 | 64.9 | 72.3 | 60.5 | **62.6** |
+| OpenVLA-OFT-PPO | Policy alone | 84.4 | 65.3 | 63.8 | 68.2 | 66.0 |
+| | **With RAAG** | 78.1 | 73.4 | 72.9 | 70.9 | **70.7** |
 
 ## ManiSkill3
 
-`PutOnPlateInScene25`: a robot arm puts the named object on the plate. Fresh starts, 64 episodes in each of the
-in-distribution condition (*ID*) and 13 out-of-distribution ones: changed backgrounds and textures (*Vision*); other
-objects, plates and instructions, several objects (*Semantic*); other positions and robot poses, an object moved during
-the episode (*Execution*). RAAG's memory: 255 successful episodes, one per cell (a cell is one training object in one
-training scene). One command plays both arms, the frozen policy and RAAG, from the same starts; one policy takes about 8
-hours on one 24 GB GPU, about 4 on a 48 GB GPU.
+The robot puts the named object on a plate. It runs 64 episodes in the original condition (ID) and in each of 13 new
+conditions (OOD). These change the appearance of the scene (Vision), the objects or instructions (Semantic), or the
+object and robot positions (Execution). The released bank supplies one success per training object–scene pair, 255 in all.
 
-Success rate (%), frozen policy → with RAAG:
+Use `oft-grpo`, `oft-ppo` or `oft-base` for the policy you downloaded. For your own bank, use `--memory-tag mine`
+and a new label. A full run takes about 8 hours per policy on a 24 GB GPU or 4 hours on a 48 GB GPU.
 
-| policy | ID | Vision | Semantic | Execution | **OOD** | reproduce |
+```bash
+source requirements/activate.sh maniskill
+RAAG_CONFIG=contact python -m scripts.eval_retrieval --source official --policy oft-grpo \
+    --memory-tag v1 --memory-per-cell 1 --ne 4 --label main
+```
+
+The **Policy alone** rows show the ManiSkill3 success rates (%) from [Table 2 of our paper](https://arxiv.org/html/2611.41672v1#S4.T2).
+
+| Policy | Setting | ID | Vision | Semantic | Execution | **OOD** |
 |---|---|---|---|---|---|---|
-| OpenVLA-OFT | 45.3&nbsp;→&nbsp;**75.0** | 40.6&nbsp;→&nbsp;**76.2** | 26.2&nbsp;→&nbsp;**69.7** | 20.8&nbsp;→&nbsp;**59.9** | 29.2&nbsp;→&nbsp;**68.6** | `RAAG_CONFIG=contact python -m \`<br>`scripts.eval_retrieval \`<br>`--source official \`<br>`--policy oft-base \`<br>`--memory-per-cell 1 --ne 4 \`<br>`--label main` |
-| OpenVLA-OFT-GRPO | **90.9**&nbsp;→&nbsp;85.9 | 78.7&nbsp;→&nbsp;**84.7** | 57.1&nbsp;→&nbsp;**68.8** | 39.5&nbsp;→&nbsp;**62.5** | 58.4&nbsp;→&nbsp;**72.0** | `RAAG_CONFIG=contact python -m \`<br>`scripts.eval_retrieval \`<br>`--source official \`<br>`--policy oft-grpo \`<br>`--memory-per-cell 1 --ne 4 \`<br>`--label main` |
-| OpenVLA-OFT-PPO | **96.4**&nbsp;→&nbsp;90.6 | 89.2&nbsp;→&nbsp;**92.8** | 69.4&nbsp;→&nbsp;**80.0** | 71.5&nbsp;→&nbsp;**74.0** | 76.7&nbsp;→&nbsp;**82.3** | `RAAG_CONFIG=contact python -m \`<br>`scripts.eval_retrieval \`<br>`--source official \`<br>`--policy oft-ppo \`<br>`--memory-per-cell 1 --ne 4 \`<br>`--label main` |
+| OpenVLA-OFT | Policy alone | 35.9 | 31.2 | 27.6 | 13.3 | 24.0 |
+| | **With RAAG** | 75.0 | 76.2 | 69.7 | 59.9 | **68.6** |
+| OpenVLA-OFT-GRPO | Policy alone | 93.8 | 75.6 | 55.3 | 41.7 | 57.5 |
+| | **With RAAG** | 85.9 | 84.7 | 68.8 | 62.5 | **72.0** |
+| OpenVLA-OFT-PPO | Policy alone | 96.9 | 89.1 | 69.4 | 69.3 | 75.9 |
+| | **With RAAG** | 90.6 | 92.8 | 80.0 | 74.0 | **82.3** |
 
 ## SO-ARM101
 
-The robot's results are reported, with the setup, in [REAL_ROBOT.md](REAL_ROBOT.md).
+The [SO-ARM101 guide](REAL_ROBOT.md) describes the hardware, trial protocol and results.
 
 ## From the records to the tables
 
-When the commands above have ended, their records are in `outputs/runs/`. The commands of this section read them and print
-the success rates; they need no GPU. An episode has two outcomes, the frozen policy's and RAAG's, and the rate of a
-condition is the share of its episodes that succeed. A group of conditions (*Vision*, *Semantic*, *Execution*) is the mean
-of its conditions, **OOD** the mean of the three groups, and *ID* the in-distribution condition alone.
-[`raag/evaluation/aggregate.py`](../raag/evaluation/aggregate.py) holds this definition. A row still missing conditions or
-shards is marked `[PARTIAL]`: do not quote it.
+The evaluators save episode records under `outputs/runs/`. The commands below print your own success rates
+from those records without a GPU. Use the same label or tag you used for evaluation.
 
 ### LIBERO-Plus
 
-The records of a run are `outputs/runs/libero/<policy>/<tag>/<suite>/episodes.shard*.jsonl`. The rates per kind of change and
-over the 560 tasks, of several runs of one method, and their mean (`n`, the episodes of a run, is 560 when it has finished):
+Results are in `outputs/runs/libero/<policy>/<tag>/<suite>/episodes.shard*.jsonl`. After the π0.5 example above, print
+one row for the policy alone and one for RAAG. Each complete run has `n=560`.
 
 ```bash
-python -m analysis.table_libero cells plus pi05_improved/1 pi05_improved/2
+python -m analysis.table_libero cells plus pi05_frozen/1
+python -m analysis.table_libero cells plus pi05_improved/1
 ```
+
+To average repeated runs of one method, pass their tags together, for example `pi05_improved/1 pi05_improved/2`.
 
 ### SimplerEnv Bridge
 
-The records of a run are `outputs/runs/simpler_bridge/eval_official_<policy>_<label>_<task>.json`. The four tasks of one
-policy, frozen and with RAAG, and their average:
+Each task writes `outputs/runs/simpler_bridge/eval_official_<policy>_<label>_<task>.json`. Give the table command
+the shared label (for example, `openvla`) to print all four task rates and their average.
 
 ```bash
 python -m analysis.table_simpler --policy simpler-openvla --label openvla
@@ -191,21 +202,24 @@ python -m analysis.table_simpler --policy simpler-openvla --label openvla
 
 ### FailureBench and ManiSkill3
 
-The records of a run are `outputs/runs/maniskill_25main/eval_<source>_<policy>_<label>.json` (with shards,
-`..._shard<r>of<n>.json`). Every policy with records of that label, frozen and with RAAG, on both benchmarks (`--policies
-oft-grpo` for one policy):
+A run writes `outputs/runs/maniskill_25main/eval_<source>_<policy>_<label>.json`. Use `--arm` to select its label.
+The table includes both benchmarks when both have results.
 
 ```bash
-python -m analysis.table_baselines --arm main
+python -m analysis.table_baselines --arm main --policies oft-grpo
 ```
 
-The frozen policy's rate moves by a few points from run to run, so the frozen rates above are the mean over repeated runs
-(16 for GRPO, 14 for PPO); OpenVLA-OFT's come from one run on a 24 GB GPU, since a second one repeated every outcome.
-`--frozen-mean --list-runs` averages your own runs in the same way, over the labels that are
-complete on both benchmarks. The ablations:
+ID measures success in the original condition. The [scoring code](../raag/evaluation/aggregate.py) averages the
+success rates for the conditions in each group (Vision, Semantic and Execution), then averages the three group means
+to get the OOD rate. `[PARTIAL]` means conditions or shards are missing.
+
+Use `--frozen-mean --list-runs` to average your own complete runs. To split a long evaluation, use `--shard r/n`.
+The resulting filenames end in `_shard<r>of<n>.json`. Keep the same label for all shards of one run.
+
+To print OOD rates for two ablation runs, use their labels.
 
 ```bash
-python -m analysis.table_ablation --label full --label look     # the OOD rates on FailureBench and ManiSkill3
+python -m analysis.table_ablation --label full --label look
 ```
 
 ## Other experiments
@@ -251,12 +265,12 @@ compare them with the row *RAAG without the policy's finishing turn*.
 
 ### A policy's own memory
 
-The memory of a policy's own successes instead of the shared one, collected with the commands of
-[MEMORY.md](MEMORY.md#maniskill3) (`--policy oft-grpo --tag v1_grpo`):
+To test OpenVLA-OFT-GRPO with a memory of its own successes, [collect its ManiSkill3 memory bank](MEMORY.md#maniskill3)
+with `--policy oft-grpo --tag v1_grpo`. The table compares this bank with the shared one.
 
 | policy | memory | ManiSkill3 OOD | FailureBench OOD | reproduce |
 |---|---|---|---|---|
-| OpenVLA-OFT-GRPO | shared, 255 episodes | 72.0 | 62.6 | the commands of the ManiSkill3 and FailureBench tables |
+| OpenVLA-OFT-GRPO | shared, 255 episodes | 72.0 | 62.6 | the [ManiSkill3](#maniskill3) and [FailureBench](#failurebench) evaluation commands |
 | OpenVLA-OFT-GRPO | its own, 252 episodes | 75.8 | 64.2 | `for s in official failure_bench; do RAAG_CONFIG=contact \`<br>`  python -m scripts.eval_retrieval --source $s --policy oft-grpo \`<br>`  --memory-tag v1_grpo --memory-per-cell 1 --ne 4 --skip-base --label own_grpo; done` |
 
 ### Retrieval baselines
@@ -289,8 +303,8 @@ python -m analysis.gate_auroc --policy oft-grpo
 python -m analysis.gate_auroc --policy oft-grpo --source failure_bench
 ```
 
-SAM 3 against GroundingDINO + SAM 2, and the fine-tuned SAM 3: the commands are in [DATA.md](DATA.md#sam-3-optional).
-Recognizing the task's object and plate on the first frame of an episode:
+The data guide shows how to [compare SAM 3, GroundingDINO + SAM 2 and fine-tuned SAM 3](DATA.md#sam-3-optional).
+To test whether the models recognize the task's object and plate in the first frame, run the commands below.
 
 ```bash
 source requirements/activate.sh maniskill
@@ -381,7 +395,8 @@ an `*.mp4` with the stages marked, next to each under `outputs/memory/`.
 
 | symptom | cause |
 |---|---|
-| the rates differ from the tables by a few points | neither the simulators nor the policies repeat exactly: compare with repeated runs, on the same GPU type and with the same `--ne` (on `official` it decides which layouts are drawn) |
+| my policy-only scores differ from the published baselines | The tables use the baselines from our paper. For a comparison on the same episodes, use both scores from [your own evaluation records](#from-the-records-to-the-tables). |
+| the rates vary by a few points between runs | The simulator and policy can give different outcomes. Repeat the run on the same GPU type with the same `--ne`, which also affects layout selection on `official`. |
 | rates well below the tables | rendering on the CPU; another memory than ours (`--memory-tag`, `OUTPUTS`), or not one episode per cell (`--memory-per-cell 1`); `RAAG_CONFIG` or `RAAG_DATASET` left out; an earlier run of the same `--label` mixed in |
 | a row marked `[PARTIAL]` | the run is not finished: some conditions or shards have no result yet, and the mean of the rest is not the number of the table |
 | results of two runs under one name | a `--label` (or `--policy`/`--tag` on LIBERO-Plus) used twice: the files of the second run overwrite, or continue, those of the first |

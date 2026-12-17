@@ -1,9 +1,8 @@
 # The LIBERO harness
 
-Frozen policies run behind servers; LIBERO clients talk to them; RAAG is a client wrapper on top of the frozen
-policy, so its numbers come from exactly the episodes, seeds and server path the frozen policy's own do.
-Entry point: `python -m scripts.eval_libero`; the server and client commands are in [docs/RUN.md](../../../docs/RUN.md);
-module map: `raag/envs/libero/__init__.py`.
+LIBERO clients send observations to a server that runs the frozen policy. RAAG wraps the client, so both evaluations
+use the same episodes, seeds and policy server. The [LIBERO-Plus evaluation guide](../../../docs/RUN.md#libero-plus)
+shows how to start the server and run `python -m scripts.eval_libero`. The module map is in `raag/envs/libero/__init__.py`.
 
 ## The protocol
 
@@ -88,8 +87,8 @@ goal and 10 `p2`, each with its `raag_nominal_cams.npz`; `sam3look` for the SAM 
 
 ## Running
 
-One policy server and its clients, as [docs/RUN.md](../../../docs/RUN.md) shows (the PyTorch checkpoints need the clean
-openpi first on the server's path). Several clients may share a server.
+Follow the evaluation guide to [start the policy server and connect a simulator client](../../../docs/RUN.md#libero-plus).
+Several clients can share one server. For PyTorch checkpoints, put the clean openpi checkout first on the server's Python path.
 
 ## Results
 
@@ -101,10 +100,15 @@ first, ...). An episode recorded by any shard is skipped, so a stopped run resum
 
 ## Paths
 
-All paths come from `raag/paths.py` (a default profile inside the checkout; `RAAG_<KEY>` overrides one key). The harness keeps its memory in `outputs/memory/libero` and its runs in `outputs/runs/libero` (`OUTPUTS`) and reads these keys: `LIBERO_RECOVERY_ROOT` (github liulin815/LIBERO-Recovery
-@8c175c7, its `LIBERO/` is the package), `LIBERO_PLUS_ROOT` (sylvestf/LIBERO-plus @4976dc3; its assets:
-[docs/DATA.md](../../../docs/DATA.md#libero-plus)), `LIBERO_DATASETS`, `MUJOCO332_OVERLAY` (a `--target` folder with mujoco 3.3.2
-alone), `OPENPI_DATA_HOME`, `PI05_LIBERO_CKPT`, `PI0_LIBERO_CKPT`, `OFT_LIBERO_CKPT`. The PyTorch checkpoints are
+The default paths in `raag/paths.py` point inside this checkout. Use `RAAG_<KEY>` to override a path. By default the
+memory lives in `outputs/memory/libero` and runs in `outputs/runs/libero`. Both use the `OUTPUTS` root.
+
+`LIBERO_RECOVERY_ROOT` points to `liulin815/LIBERO-Recovery` at `8c175c7`, where `LIBERO/` is the package.
+`LIBERO_PLUS_ROOT` points to `sylvestf/LIBERO-plus` at `4976dc3`. Follow the data guide to
+[install the LIBERO-Plus scene assets](../../../docs/DATA.md#libero-plus).
+
+The other path keys are `LIBERO_DATASETS`, `MUJOCO332_OVERLAY` (a `--target` folder containing only MuJoCo 3.3.2),
+`OPENPI_DATA_HOME`, `PI05_LIBERO_CKPT`, `PI0_LIBERO_CKPT` and `OFT_LIBERO_CKPT`. The PyTorch checkpoints are
 served with `third_party/openpi_clean` (openpi @15a9616) and `third_party/pyoverlay_openpi_torch` (transformers
 4.53.2, datasets 3.6.0) first on the path.
 

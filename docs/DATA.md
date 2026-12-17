@@ -1,37 +1,51 @@
 # Data
 
-RAAG reads three kinds of files: [models](#models), [datasets](#datasets) and [memories](#memories). After
-[INSTALL.md](INSTALL.md), get each of them in one of two ways:
-
-1. **Our script downloads it** into its default folder.
-2. **You download it yourself, or already have it.** Then [set its path](#files-you-already-have).
+Start in the repository root after [installing your benchmark environment](INSTALL.md). If you already have a
+model or dataset, [set its path](#files-you-already-have) before downloading.
 
 ## Download with the script
 
-```bash
-bash requirements/download.sh all            # everything for all the benchmarks
-bash requirements/download.sh libero-plus    # everything for one: libero-plus, simpler, or maniskill (and FailureBench)
-bash requirements/download.sh models         # one kind of file: models, datasets or memories
-bash requirements/download.sh list           # no download: every file with its path, found or missing
-```
+**To run with the released memory**, choose one benchmark. Each command gets its models, simulator assets or datasets,
+and the memory used for the published results.
 
-The sections below name the single models, datasets and memories that you can download one by one. A file that is
-already in its folder is left as it is.
+| Benchmark | Command |
+|---|---|
+| ManiSkill3 and FailureBench | `bash requirements/download.sh maniskill` |
+| SimplerEnv Bridge | `bash requirements/download.sh simpler` |
+| LIBERO-Plus | `bash requirements/download.sh libero-plus` |
+
+After the download, go to the [evaluation guide](RUN.md). To check individual files, run
+`bash requirements/download.sh list` and read the section for your benchmark. The list covers all benchmarks.
+
+For individual downloads, choose from the [models](#models), [datasets](#datasets) or [memory banks](#memories).
+
+### Files for memory collection
+
+To build your own bank, run the commands for your benchmark, then [collect and test your memory bank](MEMORY.md).
+
+| Benchmark | Models | Simulator assets |
+|---|---|---|
+| ManiSkill3 and FailureBench | `bash requirements/download.sh models oft-ppo` | `bash requirements/download.sh datasets maniskill` |
+| SimplerEnv Bridge | `bash requirements/download.sh models spatialvla dinov2` | Included with the simulator |
+| LIBERO-Plus | `bash requirements/download.sh models pi05` | `bash requirements/download.sh datasets libero-plus` |
+
+To test a ManiSkill3 bank on FailureBench, you also need the [saved start states](#failurebench).
 
 ## Files you already have
 
-The defaults in [`raag/paths.py`](../raag/paths.py) are relative to the checkout. To use an existing copy,
-set `RAAG_` followed by its path key in the shell that runs the download script or the evaluation. For example:
+Find the path key in the table below. Set `RAAG_` followed by that key in each terminal where you download files or run
+RAAG. For example, if OpenVLA-7B is already in `/data/models/openvla-7b`, use the following command.
 
 ```bash
-export RAAG_OPENVLA_7B="$HOME/models/openvla-7b"
+export RAAG_OPENVLA_7B=/data/models/openvla-7b
 ```
 
-These paths can be replaced by your own copies:
+To make this location the default for your checkout, set `OPENVLA_7B` to `"/data/models/openvla-7b"` in the
+`DEFAULT` dictionary in [`raag/paths.py`](../raag/paths.py). The downloader and evaluator both use this setting.
 
 | files | path key | default folder |
 |---|---|---|
-| models | one for each model: the *path key* column of the tables in [Models](#models) | `models/`, one folder per model |
+| models | one per model, listed in the *path key* column of the [model tables](#models) | `models/`, one folder per model |
 | LIBERO-Plus: its code and assets | `LIBERO_PLUS_ROOT` | `third_party/LIBERO-plus` |
 | the original LIBERO: its code | `LIBERO_RECOVERY_ROOT` | `third_party/LIBERO-Recovery` |
 | FailureBench | `FAILURE_BENCH` | `outputs/data/FailureBench` |
@@ -40,26 +54,17 @@ These paths can be replaced by your own copies:
 
 ## Models
 
-The tables below list every model with its **name** (for the script) and its **path key** (for a copy of your own). Get
-each model in one of two ways:
+Use the **name** column to download a model and the **path key** column to point RAAG at a copy you already have.
+For example, `bash requirements/download.sh models oft-base oft-ppo` gets two policies. To get all the models for one
+benchmark, run `bash requirements/download.sh models` followed by `maniskill`, `simpler` or `libero-plus`.
 
-- **With the script.** It takes the names in the tables, or a benchmark for all of its models:
+For a manual download, activate the benchmark environment first so the `hf` command is available. For example, these
+commands get OpenVLA-7B for SimplerEnv. If you choose a different `--local-dir`, set `RAAG_OPENVLA_7B` to that path.
 
-  ```bash
-  bash requirements/download.sh models oft-base oft-ppo    # these two models
-  bash requirements/download.sh models libero-plus         # LIBERO-Plus: pi05, pi0, oft-libero
-  bash requirements/download.sh models simpler             # SimplerEnv Bridge: openvla, spatialvla, dinov2
-  bash requirements/download.sh models maniskill           # FailureBench and ManiSkill3: oft-base, oft-grpo, oft-ppo
-  ```
-
-- **Yourself**, from the page linked in the table (`hf` is in every environment of [INSTALL.md](INSTALL.md)). In the
-  default folder there is nothing to set; in another folder, set the model's path key to it
-  ([above](#files-you-already-have)). For example OpenVLA-7B:
-
-  ```bash
-  hf download openvla/openvla-7b --local-dir models/openvla-7b          # the default folder
-  hf download openvla/openvla-7b --local-dir "$RAAG_OPENVLA_7B"    # another one: set OPENVLA_7B to it
-  ```
+```bash
+source requirements/activate.sh simpler
+hf download openvla/openvla-7b --local-dir models/openvla-7b
+```
 
 ### OpenVLA-OFT, OpenVLA-7B, SpatialVLA, DINOv2
 
@@ -99,18 +104,22 @@ it on the CPU with up to 45 GB of RAM, adds its normalization statistics, and de
 bash requirements/download.sh models pi05 pi0
 ```
 
-Yourself, from a JAX checkpoint that you already have or that you download (`gsutil` is in this environment). For π0, no
-folder in the path may have `pi05` in its name, since openpi's script then takes it for π0.5:
+For manual conversion, set `jax` to your JAX checkpoint folder. The example downloads it if that folder has no
+`params/` directory. For π0, choose a path that does not contain `pi05` because openpi uses the path to identify the model.
 
 ```bash
 source requirements/activate.sh libero-plus
-name=pi05_libero                                  # or pi0_libero
-jax="$HOME/models/$name"                            # the folder of the JAX checkpoint
-mkdir -p $jax && gsutil -m cp -r "gs://openpi-assets/checkpoints/$name/*" $jax/    # only if you do not have it
+name=pi05_libero        # Use pi0_libero for π0
+jax="/data/models/$name"
+if [ ! -d "$jax/params" ]; then
+  mkdir -p "$jax"
+  gsutil -m cp -r "gs://openpi-assets/checkpoints/$name/*" "$jax/"
+fi
 PYTHONPATH=third_party/pyoverlay_openpi_torch:third_party/openpi_clean/src:third_party/openpi_clean/packages/openpi-client/src \
-  JAX_PLATFORMS=cpu python third_party/openpi_clean/examples/convert_jax_model_to_pytorch.py --config_name $name \
-  --checkpoint_dir $jax --output_path models/${name}_pytorch --precision bfloat16
-cp -r $jax/assets models/${name}_pytorch/         # the normalization statistics
+  JAX_PLATFORMS=cpu python third_party/openpi_clean/examples/convert_jax_model_to_pytorch.py --config_name "$name" \
+  --checkpoint_dir "$jax" --output_path "models/${name}_pytorch" --precision bfloat16
+mkdir -p "models/${name}_pytorch/assets"
+cp -r "$jax/assets/." "models/${name}_pytorch/assets/"
 hf download RLinf/openpi_tokenizer --local-dir models/.openpi
 ```
 
@@ -124,11 +133,13 @@ For predicted object masks and the segmentation study, in an environment of its 
 | SAM 3, fine-tuned by us | `sam3-finetuned` | [RAAG fine-tuned SAM 3](https://huggingface.co/skylake404/RAAG/tree/main/models/sam3_finetuned) | 3.4&nbsp;GB | `SAM3_FT` | `models/sam3_finetuned` |
 
 ```bash
-bash requirements/setup.sh sam3                          # its environment; source requirements/activate.sh sam3
-bash requirements/download.sh login                      # your Hugging Face token (SAM 3 is gated)
+bash requirements/setup.sh sam3
+bash requirements/download.sh login
 bash requirements/download.sh models sam3 sam3-finetuned
-hf download facebook/sam3 --local-dir models/sam3        # or yourself, after the login
 ```
+
+Request access to the base SAM 3 model before logging in. For a manual download after login, activate the SAM 3
+environment and run `hf download facebook/sam3 --local-dir models/sam3`.
 
 <details>
 <summary>Fine-tuning SAM 3</summary>
@@ -155,53 +166,52 @@ python -m analysis.seg_eval_finetuned --outputs outputs --run outputs/sam3/compa
 
 ## Datasets
 
-The script takes their names `libero-plus`, `failurebench` and `maniskill`; without a name it downloads all three:
+For a single dataset, use `bash requirements/download.sh datasets` followed by its name. ManiSkill3 needs the
+robot and scene assets. FailureBench also needs the saved failure states. SimplerEnv installs its scenes and objects
+with the simulator.
 
 ```bash
-bash requirements/download.sh datasets                  # all three
-bash requirements/download.sh datasets failurebench     # one of them
+bash requirements/download.sh datasets maniskill failurebench
 ```
 
 ### LIBERO-Plus
 
-The assets, from [`Sylvest/LIBERO-plus`](https://huggingface.co/datasets/Sylvest/LIBERO-plus): a 6.4 GB archive,
-unpacked and linked into the code. The tasks and the initial states come with the code (`third_party/LIBERO-plus`), and
-so does the original LIBERO (`third_party/LIBERO-Recovery`); LIBERO's demonstrations are not needed.
+The tasks and starting states come with the code. Download the [LIBERO-Plus scene assets](https://huggingface.co/datasets/Sylvest/LIBERO-plus)
+with `bash requirements/download.sh datasets libero-plus`. The script extracts the 3.5 GB used by the tasks from
+the 6.4 GB archive and links them into the simulator.
+
+For a manual installation of the full archive (9 GB unpacked), use the following commands.
 
 ```bash
-bash requirements/download.sh datasets libero-plus    # unpacks the 3.5 GB that the tasks use, deletes the archive
-# yourself, all 9 GB
 source requirements/activate.sh libero-plus
 hf download Sylvest/LIBERO-plus assets.zip --repo-type dataset --local-dir data/LIBERO-plus
 python -m zipfile -e data/LIBERO-plus/assets.zip data/LIBERO-plus/unpacked
 ln -sfn "$(find "$PWD/data/LIBERO-plus/unpacked" -type d -name assets | head -n1)" third_party/LIBERO-plus/libero/libero/assets
 ```
 
-If you already have some of it:
+If you already have the assets, link the folder that contains `scenes/` into the simulator. For example,
+`ln -sfn /data/LIBERO-plus/assets third_party/LIBERO-plus/libero/libero/assets`.
 
-- the assets: link your folder to the place that the code reads,
-  `ln -sfn "$HOME/LIBERO-plus/assets" third_party/LIBERO-plus/libero/libero/assets`
-- all of LIBERO-Plus: set its path key, `LIBERO_PLUS_ROOT`, before `setup.sh libero-plus`. Your copy needs the commit of
-  our numbers and our patch: `git checkout 4976dc3`, then `git apply <RAAG>/requirements/patches/libero_plus.patch`
-- the original LIBERO: set `LIBERO_RECOVERY_ROOT` to the folder that holds `LIBERO/`.
+If you also use your own code checkout, set `RAAG_LIBERO_PLUS_ROOT` before installation. Use commit `4976dc3`
+with the [RAAG patch](../requirements/patches/libero_plus.patch) applied. For the original LIBERO tasks, set
+`RAAG_LIBERO_RECOVERY_ROOT` to the folder containing `LIBERO/`.
 
 ### SimplerEnv Bridge
 
-Nothing to download: the scenes and the objects come with the code (`third_party/SimplerEnv-OpenVLA`).
+The scenes and objects come with the simulator in `third_party/SimplerEnv-OpenVLA`.
 
 ### FailureBench
 
-ManiSkill3 starts from 1,515 states in which the frozen OpenVLA-OFT had failed, each a `*.pt` with a replay video
-(0.35 GB, [`skylake404/FailureBench`](https://huggingface.co/datasets/skylake404/FailureBench)). The path key is `FAILURE_BENCH`, the default folder
-`outputs/data/FailureBench`.
+The [FailureBench dataset](https://huggingface.co/datasets/skylake404/FailureBench) contains 1,515 saved ManiSkill3
+states where OpenVLA-OFT failed, each with a replay video. Run `bash requirements/download.sh datasets failurebench`
+to download the 0.35 GB dataset to `outputs/data/FailureBench`. The evaluator uses up to 64 states per condition,
+856 states in total.
+
+For a manual download, run this from the ManiSkill3 environment.
 
 ```bash
-bash requirements/download.sh datasets failurebench
-# yourself
 hf download skylake404/FailureBench --repo-type dataset --local-dir outputs/data/FailureBench
 ```
-
-The states are of three types:
 
 <p align="center">
   <img src="assets/failure_bench.jpg" width="80%" alt="FailureBench start states: a toppled object, an object touching another, an object in an unusual position">
@@ -212,35 +222,37 @@ The states are of three types:
 (c) Unusual position: far from the object's usual place, or in a pose that is hard to grasp.
 </em></p>
 
-Our numbers are on these states. A collection of your own draws other failures, here up to 8 per object in each of the
-14 conditions; point `FAILURE_BENCH` at it to evaluate on it (only a collection of `--policy oft-base` can be evaluated):
+To evaluate on failures of your own, collect them with the base policy. This example tries to save up to eight failures
+per object in each of 14 conditions. Set `RAAG_FAILURE_BENCH` in the evaluation terminal to use the new files.
 
 ```bash
+bash requirements/download.sh models oft-base
+bash requirements/download.sh datasets maniskill
 source requirements/activate.sh maniskill
 python -m scripts.collect_failures --policy oft-base --per-object 8 --temperature 0.8 --out outputs/data/my_failures
+export RAAG_FAILURE_BENCH="$PWD/outputs/data/my_failures"
 ```
 
 ### ManiSkill3
 
-The scene and the robot (0.2 GB), from ManiSkill3's own downloads, into `~/.maniskill/data`. The tasks and their objects
-come with the code.
+Run `bash requirements/download.sh datasets maniskill` to put the scene and robot assets (0.2 GB) in
+`~/.maniskill/data`. The tasks and objects come with the code. For a manual installation, run the two asset commands below.
 
 ```bash
-bash requirements/download.sh datasets maniskill
-# yourself
 source requirements/activate.sh maniskill
 python -m mani_skill.utils.download_asset bridge_v2_real2sim
 python -m mani_skill.utils.download_asset widowx250s
 ```
 
-If the assets are already in `$HOME/maniskill/data`, set `export MS_ASSET_DIR="$HOME/maniskill"` (ManiSkill's own
-variable, without `RAAG_`).
+For existing assets, set `MS_ASSET_DIR` to the folder containing `data/`. For example, if the assets are in
+`/data/maniskill/data`, use `export MS_ASSET_DIR=/data/maniskill`.
 
 ## Memories
 
-Our successful episodes are available in the [RAAG memory banks](https://huggingface.co/skylake404/RAAG/tree/main/memories). [MEMORY.md](MEMORY.md) describes how to collect new ones. They are in
-`outputs/memory/`; with another path in `OUTPUTS` (the path key), in that folder's `memory/`, and the runs' results in its
-`runs/`.
+The benchmark downloads include the [released memory banks](https://huggingface.co/skylake404/RAAG/tree/main/memories).
+To get just one bank, use
+`bash requirements/download.sh memories` followed by its name from the table. By default, banks live under
+`outputs/memory/` and results under `outputs/runs/`. Set `RAAG_OUTPUTS` to change their shared root.
 
 | benchmark | name | default folder | size |
 |---|---|---|---|
@@ -248,28 +260,28 @@ Our successful episodes are available in the [RAAG memory banks](https://hugging
 | SimplerEnv Bridge | `simpler` | `outputs/memory/simpler_bridge/v1_svla` | 0.1&nbsp;GB |
 | FailureBench, ManiSkill3 | `maniskill` | `outputs/memory/maniskill_25main/v1` | 2.3&nbsp;GB |
 
+For example, `bash requirements/download.sh memories libero-plus` gets both LIBERO banks. To download one archive
+manually, activate the benchmark environment and use the commands below.
+
 ```bash
-bash requirements/download.sh memories                # all three
-bash requirements/download.sh memories libero-plus    # one of them
-bash requirements/download.sh memories maniskill-grpo # the optional GRPO policy's own memory
-bash requirements/download.sh memories libero-sam3    # LIBERO's SAM 3 banks and appearance exemplars
-bash requirements/download.sh memories calibration    # camera calibration anchors for LIBERO and ManiSkill3
-# Manual download of one bank
 hf download skylake404/RAAG memories/libero/p1.zip --local-dir downloads
 python -m zipfile -e downloads/memories/libero/p1.zip outputs/memory/libero/p1
 ```
 
-For LIBERO's optional `seg=sam3look` mode, SAM 3 proposes masks on the first frame. The client compares candidates
+For optional experiments, use `bash requirements/download.sh memories` with `maniskill-grpo` for the GRPO policy's
+own bank, `libero-sam3` for SAM 3 banks and examples, or `calibration` for camera calibration anchors.
+
+In LIBERO's optional [`seg=sam3look` mode](../raag/envs/libero/README.md#the-methods), SAM 3 proposes masks on
+the first frame. The client compares candidates
 with DINOv2 features from successful demonstrations, then follows the selected simulator instance mask for the episode.
-The download installs the matching four suite banks
-in `outputs/memory/libero/sam3look/` and their appearance exemplars in `outputs/memory/libero/sam3looks.pkl`.
-[LIBERO setup and usage](../raag/envs/libero/README.md#the-methods)
+The download installs the four matching suite banks in `outputs/memory/libero/sam3look/` and their appearance
+exemplars in `outputs/memory/libero/sam3looks.pkl`.
 
 The calibration download installs `robot_anchors.npz` under `outputs/memory/libero/` and `gripper_anchor.json` under
 `outputs/memory/maniskill_25main/`. The camera self-calibration code uses these fixed points on the robot.
 
 The `sam3-episodes` download also installs the trajectory split manifest at `outputs/training/sam3/evaluation_frames.jsonl`.
-The SO-ARM101's checkpoints, demonstrations and memories: [REAL_ROBOT.md](REAL_ROBOT.md#2-download).
+For the SO-ARM101, follow the robot guide to [download the checkpoints, demonstrations and memory banks](REAL_ROBOT.md#2-download).
 
 ## Directory structure
 
@@ -307,9 +319,6 @@ RAAG/
 
 ## Check
 
-```bash
-bash requirements/check.sh
-```
-
-tests every environment that is there (its packages, the GPU, the simulator's rendering), lists the files, and runs the
-tests in the OpenVLA-OFT or the openpi environment.
+Run `bash requirements/check.sh` to check the installed environments, GPU and rendering. It also lists asset paths
+for every benchmark and runs the repository tests if an OpenVLA-OFT or openpi environment is installed.
+Once your benchmark's files are ready, continue to the [evaluation guide](RUN.md).

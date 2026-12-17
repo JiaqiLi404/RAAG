@@ -1,5 +1,6 @@
 # RAAG: Training-Free Retrieval-Augmented Action Generation Guided by Gripper–Object Geometry from Successful Experience
 
+[![arXiv:2611.41672](https://img.shields.io/badge/arXiv-2611.41672-b31b1b.svg)](https://arxiv.org/abs/2611.41672)
 [![Hugging Face: RAAG resources](https://img.shields.io/badge/Hugging%20Face-RAAG%20resources-FFD21E)](https://huggingface.co/skylake404/RAAG)
 [![Hugging Face: FailureBench dataset](https://img.shields.io/badge/Hugging%20Face-FailureBench-FFD21E)](https://huggingface.co/datasets/skylake404/FailureBench)
 [![python](https://img.shields.io/badge/python-3.11-blue.svg)](https://www.python.org/)
@@ -13,9 +14,9 @@ there.**
   foresight a world model would have to predict, recalled here from an actual success. One success thus serves another
   object, appearance or position.
 - **Training-free, across action heads.** The policy stays frozen and is called about as often as without RAAG; RAAG nudges the policy's own actions toward the target, whether they are tokens, flow-matching samples or regression outputs.
-- **Consistent gains, largest for weak policies.** All eleven
-  policy–benchmark pairs below improve: by 36 to 40 points where the frozen policy is weakest (OpenVLA-OFT under
-  ManiSkill3's unseen conditions: 29.2% → 68.6%), by 2 to 6 points for the strongest, π0.5 and OpenVLA-OFT-PPO. On a real SO-ARM101 arm, success with an unseen plate rises from 10.0% to 56.7%.
+- **RAAG helped most when the policy struggled.** Under unseen conditions in ManiSkill3, OpenVLA-OFT reached
+  68.6% with RAAG compared with the 24.0% baseline in our paper. The stronger OpenVLA-OFT-PPO reached 82.3%
+  against a 75.9% baseline. On a real SO-ARM101 arm, success with an unseen plate rose from 10.0% to 56.7%.
 
 <p align="center">
   <img src="docs/assets/examples/maniskill_position.gif" width="100%" alt="ManiSkill3, a pipe at an unseen position: the frozen OpenVLA-OFT goes to the plate empty-handed; with RAAG it grasps the pipe the way a potted plant was grasped in another scene">
@@ -52,8 +53,8 @@ collect and narrow in use. RAAG builds on the part that transfers, the gripper�
 ## Examples
 
 In every example the recalled success differs from the test episode in object,
-appearance or position, yet its gripper–object relation carries over. These are episodes the frozen policy fails;
-[Results](#results) counts all episodes.
+appearance or position, yet its gripper–object relation carries over. These examples show episodes where the frozen
+policy failed. The [results table](#results) includes both successes and failures.
 
 <p align="center">
   <img src="docs/assets/examples/failurebench.gif" width="100%" alt="FailureBench: the episode starts with the watering can toppled; the frozen OpenVLA-OFT-GRPO cannot pick it up; with RAAG it does">
@@ -104,129 +105,144 @@ it grasps the bowl.
 
 ## Results
 
-Success rate (%) of the same policy with and without RAAG, on the same episodes and step budget, one attempt per
-episode. Simulation results come from this repository's improved version of the paper's method
-([docs/IMPROVED.md](docs/IMPROVED.md) compares the two; both are runnable). OpenVLA-OFT-GRPO and -PPO are OpenVLA-OFT
-after reinforcement learning on ManiSkill3 ([RLinf](https://github.com/RLinf/RLinf)).
+The table shows success rates (%). **Policy alone** uses the baselines from our paper for
+[LIBERO-Plus](https://arxiv.org/html/2611.41672v1#S4.T1), [SimplerEnv Bridge](https://arxiv.org/html/2611.41672v1#A9.T13),
+[FailureBench](https://arxiv.org/html/2611.41672v1#S4.T2) and [ManiSkill3](https://arxiv.org/html/2611.41672v1#S4.T2).
+We measured **With RAAG** using this repository. On LIBERO-Plus, the two columns cover different task sets
+because we tested RAAG on a 560-task subset.
 
-| Benchmark | Policy | Without | **With RAAG** |
+The [RLinf](https://github.com/RLinf/RLinf) team fine-tuned OpenVLA-OFT on ManiSkill3 to produce the GRPO and PPO checkpoints.
+
+| Benchmark | Policy | Policy alone | **With RAAG** |
 |---|---|---|---|
-| **LIBERO-Plus**<br><sub>camera, robot, language, light,<br>background, noise and layout changes</sub> | π0 | 50.8 | **63.3** |
-| | π0.5 | 87.1 | **89.2** |
-| | OpenVLA-OFT | 70.4 | **80.9** |
+| **LIBERO-Plus**<br><sub>camera, robot, language, light,<br>background, noise and layout changes</sub> | π0 | 46.3 | **63.3** |
+| | π0.5 | 85.7 | **89.2** |
+| | OpenVLA-OFT (L1) | 69.6 | **80.9** |
 | **SimplerEnv Bridge**<br><sub>real-to-sim tasks on a WidowX arm</sub> | OpenVLA-7B | 1.0 | **40.6** |
 | | SpatialVLA | 42.7 | **62.5** |
-| **FailureBench**<br><sub>out of distribution, each episode starting<br>from a state of a failed OpenVLA-OFT episode</sub> | OpenVLA-OFT | 22.7 | **58.3** |
-| | OpenVLA-OFT-GRPO | 45.7 | **62.6** |
-| | OpenVLA-OFT-PPO | 67.8 | **70.7** |
-| **ManiSkill3**<br><sub>unseen objects, backgrounds,<br>instructions, distractors, positions</sub> | OpenVLA-OFT | 29.2 | **68.6** |
-| | OpenVLA-OFT-GRPO | 58.4 | **72.0** |
-| | OpenVLA-OFT-PPO | 76.7 | **82.3** |
+| **FailureBench**<br><sub>out of distribution, each episode starting<br>from a state of a failed OpenVLA-OFT episode</sub> | OpenVLA-OFT | 13.1 | **58.3** |
+| | OpenVLA-OFT-GRPO | 48.2 | **62.6** |
+| | OpenVLA-OFT-PPO | 66.0 | **70.7** |
+| **ManiSkill3**<br><sub>unseen objects, backgrounds,<br>instructions, distractors, positions</sub> | OpenVLA-OFT | 24.0 | **68.6** |
+| | OpenVLA-OFT-GRPO | 57.5 | **72.0** |
+| | OpenVLA-OFT-PPO | 75.9 | **82.3** |
 
 ### LIBERO-Plus, by kind of perturbation
 
-| Policy | | Camera | Robot | Language | Light | Background | Noise | Layout | **All** |
+| Policy | Setting | Camera | Robot | Language | Light | Background | Noise | Layout | **All** |
 |---|---|---|---|---|---|---|---|---|---|
-| π0 | Without | 17.8 | 13.4 | 59.7 | 91.2 | 87.2 | 20.6 | 65.9 | 50.8 |
-| | **With RAAG** | **48.8** | **32.5** | **70.3** | **91.9** | **90.6** | **38.8** | **70.6** | **63.3** |
-| π0.5 | Without | 72.9 | 86.8 | 85.7 | **97.5** | 98.2 | 83.0 | 85.9 | 87.1 |
-| | **With RAAG** | **77.0** | **89.8** | **88.4** | 97.0 | **98.6** | **87.0** | **87.0** | **89.2** |
-| OpenVLA-OFT | Without | 57.5 | 32.5 | 86.2 | 93.8 | 83.8 | 76.2 | 62.5 | 70.4 |
-| | **With RAAG** | **62.5** | **65.0** | **92.5** | **95.0** | **95.0** | **86.2** | **70.0** | **80.9** |
+| π0 | Policy alone | 17.3 | 6.7 | 63.6 | 86.5 | 82.1 | 17.6 | 74.2 | 46.3 |
+| | **With RAAG** | 48.8 | 32.5 | 70.3 | 91.9 | 90.6 | 38.8 | 70.6 | **63.3** |
+| π0.5 | Policy alone | 75.4 | 77.5 | 85.6 | 96.9 | 94.6 | 89.7 | 85.7 | 85.7 |
+| | **With RAAG** | 77.0 | 89.8 | 88.4 | 97.0 | 98.6 | 87.0 | 87.0 | **89.2** |
+| OpenVLA-OFT (L1) | Policy alone | 56.4 | 31.9 | 79.5 | 88.7 | 93.3 | 75.8 | 74.2 | 69.6 |
+| | **With RAAG** | 62.5 | 65.0 | 92.5 | 95.0 | 95.0 | 86.2 | 70.0 | **80.9** |
 
-One memory (frozen π0.5's successes on the unperturbed tasks) serves all three policies; the π0 and π0.5 rows average
-several runs, and All is the rate over the 560 test tasks. RAAG lifts π0 from 17.8% to 48.8% under camera changes and
-doubles OpenVLA-OFT under new robot start poses, from 32.5% to 65.0%. Under Noise, LIBERO-Plus's leaderboard lists
-79.0% for π0; others running the official checkpoint get 16–19%
-([LIBERO-plus#61](https://github.com/sylvestf/LIBERO-plus/issues/61)), in line with our 20.6%.
+The π0 baseline (46.3%) comes from a [public rerun of the official checkpoint](https://github.com/sylvestf/LIBERO-plus/issues/61)
+with replanning every five steps. [Zhang et al.](https://arxiv.org/html/2603.22078v1#S3.T4) report the π0.5 baseline, and the
+[LIBERO-Plus leaderboard](https://github.com/sylvestf/LIBERO-plus#-libero-plus-benchmark-leaderboard) lists the OpenVLA-OFT result for the L1 head.
+
+All three policies share a memory of 604 successful π0.5 episodes. To compare each policy with and without RAAG
+on the same 560 tasks, [run the LIBERO-Plus evaluation](docs/RUN.md#libero-plus).
 
 ### Real robot
 
 SO-ARM101 arm, OpenVLA-OFT fine-tuned on black-plate demonstrations; 60 trials per plate (three objects, 20 initial
-positions each). These are our paper's results, with the paper's method:
+positions each).
 
 | Target plate | Without | **With RAAG** |
 |---|---|---|
 | black (as in the demonstrations) | 33.3 | **61.7** |
 | white (unseen) | 10.0 | **56.7** |
 
-All results with the commands that reproduce them: [docs/RUN.md](docs/RUN.md); the robot: [docs/REAL_ROBOT.md](docs/REAL_ROBOT.md).
+To run the evaluations, follow the [simulation evaluation guide](docs/RUN.md) or the
+[SO-ARM101 trial instructions](docs/REAL_ROBOT.md).
 
 ## Quick start
 
-RAAG needs Linux (x86_64) with an NVIDIA GPU (24 GB of memory are enough) and its driver (525 or newer), and about 70 GB
-of disk for ManiSkill3 and FailureBench, which this example uses; the other benchmarks are in the table below.
+FailureBench saves states where the base OpenVLA-OFT policy failed. This example tests OpenVLA-OFT-GRPO from two
+of those states, once on its own and once with RAAG. Use Linux (x86_64) and an NVIDIA GPU with
+[driver 525 or newer](docs/INSTALL.md#1-requirements). A 24 GB GPU is enough, and the downloads total about 18 GB.
 
-**1. Install.** One script builds the environment and fetches the third-party code, without root:
+**1. Install the simulator.** FailureBench runs in the ManiSkill3 environment. If you already have the source, run
+the setup command from the repository root. Otherwise, clone the repository first.
 
 ```bash
 git clone https://github.com/JiaqiLi404/RAAG.git && cd RAAG
 bash requirements/setup.sh maniskill
 ```
 
-**2. Download** the three OpenVLA-OFT policies, the simulator's assets, FailureBench and our memory (about 49 GB in all). If
-some of them are already on your machine, set their path as in [docs/DATA.md](docs/DATA.md#files-you-already-have):
-they are then not downloaded.
+**2. Download the model, simulator assets and FailureBench start states.** If you already have any of these files,
+[point RAAG to your local copies](docs/DATA.md#files-you-already-have) before running the commands below.
 
 ```bash
-bash requirements/download.sh maniskill
-bash requirements/download.sh list         # every file: found or missing
+bash requirements/download.sh models oft-grpo
+bash requirements/download.sh datasets maniskill failurebench
 ```
 
-**3. Run.** First a check and a try, two episodes of one condition with the frozen policy and with RAAG (about ten minutes):
+**3. Choose a memory.** Download the ManiSkill3 memory bank to use the same successful episodes as our FailureBench runs.
+
+```bash
+bash requirements/download.sh memories maniskill
+```
+
+To collect your own episodes, [get the OpenVLA-OFT-PPO checkpoint](docs/DATA.md#files-for-memory-collection), then
+[build your ManiSkill3 memory bank](docs/MEMORY.md#maniskill3). In step 4, use `--memory-tag mine` and a fresh
+`--label` for each run.
+
+**4. Test two saved states.** The command selects two states from the `VisionImage` condition.
 
 ```bash
 source requirements/activate.sh maniskill
-bash requirements/check.sh                 # the environment, the GPU, the simulator, the files
-RAAG_CONFIG=contact python -m scripts.eval_retrieval --source official --policy oft-grpo --memory-per-cell 1 \
-    --only VisionImage --n 2 --ne 2 --label try
-python -m analysis.table_baselines --arm try --policies oft-grpo
+bash requirements/check.sh
+RAAG_CONFIG=contact python -m scripts.eval_retrieval --source failure_bench --policy oft-grpo \
+    --memory-tag v1 --memory-per-cell 1 --only VisionImage --per-cond 2 --ne 2 --label try
 ```
 
-Then the whole of ManiSkill3, 896 episodes with each of the two (about 8 hours on a 24 GB GPU, 4 on a 48 GB GPU), and its
-success rates:
+Look for the `frozen` and `with RAAG` rows at the end. The table says `PARTIAL` because this run covers one condition.
+For the full FailureBench evaluation, use up to 64 saved states per condition (856 in total for each method).
 
 ```bash
-RAAG_CONFIG=contact python -m scripts.eval_retrieval --source official --policy oft-grpo --memory-per-cell 1 \
-    --ne 4 --label main
-python -m analysis.table_baselines --arm main --policies oft-grpo
+RAAG_CONFIG=contact python -m scripts.eval_retrieval --source failure_bench --policy oft-grpo \
+    --memory-tag v1 --memory-per-cell 1 --per-cond 64 --ne 4 --label main
 ```
 
-The same three steps for the other benchmarks (the results, and the commands that reproduce each of them, are in
-[docs/RUN.md](docs/RUN.md)):
+With `--label main`, the evaluator prints the success rates and saves them in `outputs/runs/maniskill_25main/eval_failure_bench_oft-grpo_main.txt`.
+For all models, data and released memory for a benchmark, choose its row below.
 
-| benchmark | install | download | run |
+| Benchmark | Install | Download | Run |
 |---|---|---|---|
-| LIBERO-Plus | `bash requirements/setup.sh libero-plus` | `bash requirements/download.sh libero-plus` | [docs/RUN.md](docs/RUN.md#libero-plus) |
-| SimplerEnv Bridge | `bash requirements/setup.sh simpler` | `bash requirements/download.sh simpler` | [docs/RUN.md](docs/RUN.md#simplerenv-bridge) |
-| FailureBench | as ManiSkill3 | as ManiSkill3 | [docs/RUN.md](docs/RUN.md#failurebench) |
-| ManiSkill3 | `bash requirements/setup.sh maniskill` | `bash requirements/download.sh maniskill` | [docs/RUN.md](docs/RUN.md#maniskill3) |
+| FailureBench | `bash requirements/setup.sh maniskill` | `bash requirements/download.sh maniskill` | [FailureBench evaluation](docs/RUN.md#failurebench) |
+| LIBERO-Plus | `bash requirements/setup.sh libero-plus` | `bash requirements/download.sh libero-plus` | [LIBERO-Plus evaluation](docs/RUN.md#libero-plus) |
+| SimplerEnv Bridge | `bash requirements/setup.sh simpler` | `bash requirements/download.sh simpler` | [SimplerEnv evaluation](docs/RUN.md#simplerenv-bridge) |
+| ManiSkill3 | `bash requirements/setup.sh maniskill` | `bash requirements/download.sh maniskill` | [ManiSkill3 evaluation](docs/RUN.md#maniskill3) |
 
 ## Documentation
 
-- [docs/INSTALL.md](docs/INSTALL.md) — the environments, one command per benchmark
-- [docs/DATA.md](docs/DATA.md) — checkpoints, our releases on Hugging Face, the benchmark data
-- [docs/MEMORY.md](docs/MEMORY.md) — collecting the memories
-- [docs/RUN.md](docs/RUN.md) — running each benchmark, the results with their commands, other experiments, videos,
-  failures
-- [docs/IMPROVED.md](docs/IMPROVED.md) — how RAAG further improves on the success rates reported in the paper
-- [docs/REAL_ROBOT.md](docs/REAL_ROBOT.md) — the SO-ARM101 experiments
+- [Install a benchmark environment](docs/INSTALL.md)
+- [Download models, datasets and released memory banks](docs/DATA.md)
+- [Collect and use your own memory bank](docs/MEMORY.md)
+- [Run evaluations and read the results](docs/RUN.md)
+- [The improved version in this repo](docs/IMPROVED.md)
+- [Run the SO-ARM101 experiments](docs/REAL_ROBOT.md)
 
 ## Citation
 
 If RAAG helps your work, please cite the paper:
 
 ```bibtex
-@misc{raag2026,
+@article{raag2026,
   title   = {RAAG: Training-Free Retrieval-Augmented Action Generation Guided by Gripper--Object Geometry from
              Successful Experience},
   author  = {Li, Jiaqi and Wang, Guangming and Zheng, Shuntian and Zhang, Zitong and
              Pham, Hoang Hai and Fang, Yu and Gu, Sai and Wang, Hesheng and Guan, Yu},
-  year    = {2026}
+  journal = {arXiv preprint arXiv:2611.41672},
+  year    = {2026},
+  url     = {https://arxiv.org/abs/2611.41672}
 }
 ```
 
 RAAG builds on [RLinf](https://github.com/RLinf/RLinf), [RL4VLA](https://github.com/gen-robot/RL4VLA),
 [OpenVLA-OFT](https://github.com/moojink/openvla-oft), [openpi](https://github.com/Physical-Intelligence/openpi),
 [SimplerEnv](https://github.com/simpler-env/SimplerEnv) and [LIBERO-Plus](https://github.com/sylvestf/LIBERO-plus).
-Licensed under Apache-2.0 ([LICENSE](LICENSE)).
+RAAG is licensed under the [Apache License 2.0](LICENSE).

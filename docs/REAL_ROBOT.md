@@ -29,15 +29,15 @@ rates, and the paper's results.
 
 For the frozen policy, 1 is left out, and the most probable actions come back.
 
-Every computer has this repository in a folder `RAAG` and runs the commands from there. `<training computer>` and
-`<inference computer>` stand for `user@address`; they can be one machine, and then nothing is copied between them.
+Run the commands from the `RAAG` folder on each computer. Replace `user@training-host` and `user@inference-host`
+with your SSH logins. If training and inference share a computer, skip the transfer between them.
 
 ## Hardware
 
 - **Arms.** A LeRobot SO-ARM101 on 12 V, and its leader arm. **The official SO-ARM101 has STS3215 servos at every joint; ours
   has STS3250 at the shoulder lift and the elbow flex**, for payload. Both work; an STS3250 only has to be named in step 3.
 - **Cameras.** An overhead and a wrist RGB camera, 1280×720 at 10 Hz; the policy sees both at 256×256.
-- **Objects.** A carrot, a banana and an orange, 3D-printed (the models are in [Download](#2-download)), and a black plate.
+- **Objects.** We used a black plate and [3D-printed models of a carrot, a banana and an orange](#2-download).
   The two objects that an instruction does not name are its distractors.
 - **Calibration board.** A ChArUco board of 8 × 8 squares of 19.88 mm with markers of 15.00 mm. First print the image that
   OpenCV draws, then glue it flat onto something rigid, then measure a square and a marker: step 3 takes these sizes.
@@ -105,10 +105,9 @@ and `datasets`: yours come from the steps below, and take the same folders.
 
 ### 3.1 Prepare
 
-1. First power both arms and look up their ports (`lerobot-find-port`), then calibrate both with LeRobot, with the ids
-   `follower_arm` and `leader_arm`: *Configure the motors*, then *Calibrate*, in
-   [its guide for the SO-101](https://huggingface.co/docs/lerobot/so101). Its two commands know STS3215 servos only. For a
-   follower with STS3250, run these in their place:
+1. Power both arms and find their ports with `lerobot-find-port`. In [LeRobot's SO-101 guide](https://huggingface.co/docs/lerobot/so101),
+   follow *Configure the motors* and then *Calibrate* for `follower_arm` and `leader_arm`. Those commands support only
+   STS3215 servos. If your follower uses STS3250 servos, use the commands below for that arm.
 
    ```powershell
    python -m real_robot.scripts.arm_motors setup --port COM5 --sts3250 shoulder_lift elbow_flex
@@ -223,7 +222,8 @@ The first saved episode fixes the config, with the ports and the camera indices,
 ```powershell
 python -m real_robot.openvla_oft.scripts.export_lerobot_hdf5 --collection-config put_on_plate_120 `
   --output real_robot/outputs/datasets/so101_raag_hdf5
-scp -r real_robot/outputs/datasets real_robot/outputs/calibration_data <training computer>:RAAG/real_robot/outputs/
+ssh user@training-host 'mkdir -p RAAG/real_robot/outputs'
+scp -r real_robot/outputs/datasets real_robot/outputs/calibration_data user@training-host:RAAG/real_robot/outputs/
 ```
 
 Every collection is an export of its own: `so101_raag_hdf5_phase2` is the one of `put_on_plate_phase2_carrot20`, and that of
@@ -273,36 +273,43 @@ python -m real_robot.scripts.train_policy --config so101_oft_disc_delta80 \
 
 </details>
 
-**Then copy the checkpoint to the inference computer** (for one that started from another checkpoint, both):
+**Copy the checkpoint to the inference computer.** Set `checkpoint` to the folder printed by training. If training
+continued from another checkpoint, copy both. The example uses the released black-plate checkpoint.
 
 ```bash
-scp -r real_robot/outputs/weights/<checkpoint> <inference computer>:RAAG/real_robot/outputs/weights/
+checkpoint=real_robot/outputs/weights/so101_oft_disc_delta80_v1--3640_chkpt
+ssh user@inference-host 'mkdir -p RAAG/real_robot/outputs/weights'
+scp -r "$checkpoint" user@inference-host:RAAG/real_robot/outputs/weights/
 ```
 
 ## 6. Build the memory
 
-**Training computer.** First SAM 3 tracks the object and the plate through every demonstration, then the calibration places
-them on the table. The demonstrations with a physically consistent grasp become the memory:
+**Training computer.** If you downloaded the bank for the matching robot setup in step 2, skip to the copy step below.
+For a new collection, use the raw demonstrations from step 4 and the calibration profile that recorded them. Replace
+`lab_YYYYMMDD` with that profile's name and use a fresh bank tag, such as `my_bank`.
 
 ```bash
 source requirements/activate.sh sam3
-python -m real_robot.perception.build_bank --tag v1 --root real_robot/outputs/datasets/so101_raag_pick_place \
-  --profile real_robot/outputs/calibration_data/profiles/lab_YYYYMMDD
+python -m real_robot.perception.build_bank --tag my_bank --root real_robot/outputs/datasets/so101_raag_pick_place \
+    --profile real_robot/outputs/calibration_data/profiles/lab_YYYYMMDD
 ```
+
+SAM 3 tracks the object and plate. The builder saves demonstrations with a physical grasp under
+`real_robot/outputs/memory_bank/my_bank/train/`. The released banks contain the following examples.
 
 | memory | from | keeps |
 |---|---|---|
 | `v1` | the 60 demonstrations of `put_on_plate_120` | 49: carrot 17, banana 14, orange 18 |
 | `carrot30_v1` | episodes 0–29 of `carrot_white_plate_60` (`--episodes 0-29 --phrase "tapered carrot toy on the table"`) | 19 |
 
-SAM 3 looks for an object under the phrase of `TRACK_PHRASES` in `real_robot/so101.py`, or the one of `--phrase`. The memory
-keeps it, and a session then asks with the same.
+The bank records the phrase SAM 3 used to find each object. The session uses that same phrase when it looks for the
+object on the table.
 
-**Then copy the memory, with the calibration, to the inference computer.** If it has an older memory of the same tag, or an
-older calibration, first delete those there: `scp` would mix them.
+**Copy the bank and its matching calibration to the inference computer.** Use the same bank tag in step 7.
+If the inference computer already has an older copy under the same name, move it aside first so the files stay separate.
 
 ```bash
-scp -r real_robot/outputs/memory_bank real_robot/outputs/calibration_data <inference computer>:RAAG/real_robot/outputs/
+scp -r real_robot/outputs/memory_bank real_robot/outputs/calibration_data user@inference-host:RAAG/real_robot/outputs/
 ```
 
 <details>
@@ -321,26 +328,26 @@ python -m real_robot.perception.convert_sim_bank --source outputs/memory/maniski
 
 ## 7. Run RAAG
 
-**1. First, on the inference computer**, start the server, until Ctrl+C. It merges the checkpoint onto OpenVLA-7B (the first time
-only), then serves the policy, SAM 3 and RAAG, and prints the memories and the calibration that it has. Our checkpoint is
-`so101_oft_disc_delta80_v1--3640_chkpt`.
+**1. Start the server on the inference computer.** The example uses the released black-plate checkpoint. For a trained
+policy, use the checkpoint you copied in step 5. The server prints the memory tags and calibration it found. Leave it running.
 
 ```bash
-bash real_robot/scripts/serve.sh <checkpoint>
+bash real_robot/scripts/serve.sh so101_oft_disc_delta80_v1--3640_chkpt
 ```
 
-**2. Then, on the robot computer**, open the tunnel, which brings the port here. It stays open during the session.
+**2. On the robot computer, open the tunnel.** Leave this terminal open during the session.
 
 ```powershell
-ssh -N -L 8777:127.0.0.1:8777 <inference computer>
+ssh -N -L 8777:127.0.0.1:8777 user@inference-host
 ```
 
-**3. Then, in a second terminal there**, start a session, which compares the frozen policy with RAAG.
+**3. On the robot computer, start the session in a second terminal.** Set the memory tag to the name shown by the server.
+Use `my_bank` for the collection above, `v1` for the released black-plate bank or `carrot30_v1` for the white-plate carrot bank.
 
 ```powershell
-$env:RAAG_ARMS = "direct,real"          # direct: frozen policy; real, sim: RAAG with a memory from the robot, from ManiSkill3
-$env:RAAG_LOCALIZATION = "guidance"     # the paper's method
-$env:RAAG_REAL_MEMORY_TAG = "v1"        # the memory (for sim: RAAG_SIM_MEMORY_TAG)
+$env:RAAG_ARMS = "direct,real"          # Compare the policy alone and with a real-robot memory
+$env:RAAG_LOCALIZATION = "guidance"     # Use the paper's method
+$env:RAAG_REAL_MEMORY_TAG = "my_bank"
 real_robot\scripts\03_start_session.bat
 ```
 
@@ -363,13 +370,14 @@ with a few degrees to spare where the arm can move on safely.
 # inference computer: first a token, then the port, open to the computers that have it
 source requirements/activate.sh so101
 python -m real_robot.remote_access --new-token ~/.raag/gpu_token
-bash real_robot/scripts/serve.sh <checkpoint> --host 0.0.0.0 --token-file ~/.raag/gpu_token
+bash real_robot/scripts/serve.sh so101_oft_disc_delta80_v1--3640_chkpt --host 0.0.0.0 --token-file ~/.raag/gpu_token
 ```
 
 ```powershell
 # robot computer: first copy the token, then name the inference computer
-mkdir "$HOME\.raag"; scp <inference computer>:.raag/gpu_token "$HOME\.raag\gpu_token"
-$env:RAAG_SERVER = "http://<its address>:8777"
+mkdir "$HOME\.raag"
+scp user@inference-host:.raag/gpu_token "$HOME\.raag\gpu_token"
+$env:RAAG_SERVER = "http://inference-host:8777"
 ```
 
 </details>
@@ -433,5 +441,5 @@ real_robot/
 └── tests/             python -m pytest -q real_robot/tests
 ```
 
-Everything recorded, downloaded or trained is in `real_robot/outputs/`; its folders are the `SO101_*` path keys of
-[`raag/paths.py`](../raag/paths.py) ([DATA.md](DATA.md#files-you-already-have)).
+Recordings, downloads and trained models go in `real_robot/outputs/` by default. You can [point RAAG to a different folder](DATA.md#files-you-already-have)
+using the corresponding `SO101_*` key in [`raag/paths.py`](../raag/paths.py).
