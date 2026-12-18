@@ -63,17 +63,17 @@ EXAMPLES = [
          episode=f"{RUNS}/simpler_bridge/viz/raag_official/sample00_eggplant_basket_PutEggplantInBasketScenev0_all_seed0",
          memory=f"{MEM}/simpler_bridge", now=["eggplant", "this layout"], mem_text=["eggplant", "SpatialVLA"],
          frozen="hovers over the eggplant until time runs out", raag="puts the eggplant in the basket",
-         recalled="SpatialVLA's success in another layout of the task"),
+         recalled="another model's success, in another layout"),
     dict(key="camera", kind="libero", bench="LIBERO-Plus", policy="π0", change="Camera moved",
          frozen_run=f"{LIB}/ev_shp0F/show/10_plus", raag_run=f"{LIB}/ev_shp0D/show/10_plus",
          scene="task913_i00_nominal", bank="p2", at=201, now=["book", "camera moved"],
          mem_text=["book, π0.5", "original camera"], frozen="drops the book", raag="puts the book in the caddy",
-         recalled="a π0.5 success under the original camera", pair=False),   # (the book is out of view by then)
+         recalled="another model's success, with the original camera", pair=False),   # (the book is out of view by then)
     dict(key="robot", kind="libero", bench="LIBERO-Plus", policy="OpenVLA-OFT", change="New robot start",
          frozen_run=f"{LIB}/ev_shoftF/show/spatial_plus", raag_run=f"{LIB}/ev_shoftD/show/spatial_plus",
          scene="task466_i00_nominal", bank="p1", at=8, now=["black bowl", "new robot start"],
          mem_text=["black bowl, π0.5", "unperturbed scene"], frozen="leaves the bowl and hovers over the plate",
-         raag="grasps the bowl and places it on the plate", recalled="a π0.5 success in the unperturbed scene"),
+         raag="grasps the bowl and places it on the plate", recalled="another model's success, from the original start"),
 ]
 
 # The seed-20 retrieval as recorded in its topk_guidance.png: the five best memories and their fused distance D.

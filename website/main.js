@@ -55,7 +55,6 @@
     hero.addEventListener('pointerleave', () => { has = false; });
     const wallRO = new ResizeObserver(() => fit(cv, LITE ? 1 : 2)), tick = {};
     wallRO.observe(cv);
-    $('#wallCount').textContent = n;
     function draw(now) {
       raf = on && !RM ? requestAnimationFrame(draw) : 0;
       if (!sprite.complete || !sprite.naturalWidth || !cv._w) { if (on && !raf) raf = requestAnimationFrame(draw); return; }
@@ -103,11 +102,10 @@
     const v = (f, lab) => `<div class="vbox"><video src="assets/ex/${e.key}/${f}.mp4" poster="assets/ex/${e.key}/${RM ? f + '_end' : f}.jpg" muted playsinline preload="auto"></video>` +
       (lab ? `<span class="lab">${lab}</span><span class="end">${f === 'frozen' ? '✕ failed' : '✓ success'}</span>` : '') + '</div>';
     box.innerHTML =
-      `<p class="d-top"><span><b>Task:</b> put the pipe on the plate</span><span>pipe at an unseen position · ${esc(e.policy)}</span></p>` +
+      `<p class="d-top"><span><b>Task:</b> put the pipe on the plate</span><span>same start · unseen position</span></p>` +
       `<div class="d-grid"><figure class="fz">${v('frozen', 'Model alone')}<figcaption>${esc(e.frozen)}</figcaption></figure>` +
-      `<figure class="rg">${v('raag', 'With RAAG')}<figcaption>grasps the pipe the way a potted plant was grasped in another scene</figcaption></figure>` +
-      `<figure class="mm">${v('memory')}<figcaption><b>↺ Recalled from memory</b>${esc(e.recalled)}</figcaption></figure>` +
-      `<p class="d-note">Both runs start from the same state. We picked a failure of the model alone; the results count every episode.</p></div>`;
+      `<figure class="rg">${v('raag', 'With RAAG')}<figcaption>${esc(e.raag)}</figcaption></figure>` +
+      `<figure class="mm">${v('memory')}<figcaption><b>↺ Recalled from memory</b>${esc(e.recalled)}</figcaption></figure></div>`;
     const figs = $$('figure', box), set = clipSet(figs);
     if (RM) figs.forEach(f => f.classList.add('done'));
     hook('top', { on() { set.start(); }, off() { set.stop(); } });
@@ -117,7 +115,7 @@
   safe('problem', () => {
     const keys = ['position', 'texture', 'distractor', 'failurebench', 'camera', 'robot'].filter(k => EX[k]);
     $('#fails').innerHTML = keys.map((k, i) => { const e = EX[k];
-      return `<figure class="tile" data-a style="--i:${2 + i}"><video src="assets/ex/${k}/frozen.mp4" poster="assets/ex/${k}/frozen.jpg" muted loop playsinline preload="none" aria-label="${esc(e.policy)} on its own, ${esc(e.change.toLowerCase())}: ${esc(e.frozen)}"></video>` +
+      return `<figure class="tile" data-a style="--i:${2 + i}"><video src="assets/ex/${k}/frozen.mp4" poster="assets/ex/${k}/frozen.jpg" muted loop playsinline preload="none" aria-label="Model alone, ${esc(e.change.toLowerCase())}: ${esc(e.frozen)}"></video>` +
         `<span class="tc"><b>✕</b> ${esc(e.change)}</span></figure>`; }).join('');
     const vids = () => $$('#fails video');
     hook('problem', { on() { vids().forEach(play); }, off() { vids().forEach(v => v.pause()); } });
@@ -146,7 +144,7 @@
     const SETS = {
       pvObj: [['position', 'potted plant', 'pipe'], ['texture', 'ketchup bottle', '7up can'], ['distractor', 'hamburger', 'onion'], ['failurebench', 'hamburger', 'toppled watering can']]
         .map(([k, m, n]) => [k, 'Remembered', m, 'Guided', n]),
-      pvModel: [['robot', 'Recorded with π0.5', 'bowl', 'Guided: OpenVLA-OFT', 'bowl'], ['simpler', 'Recorded with SpatialVLA', 'eggplant', 'Guided: OpenVLA-7B', 'eggplant']],
+      pvModel: [['robot', 'Remembered · model A', 'bowl', 'Guided · model B', 'bowl'], ['simpler', 'Remembered · model C', 'eggplant', 'Guided · model D', 'eggplant']],
     };
     const views = Object.entries(SETS).map(([id, list]) => {
       const box = $('#' + id); if (!box) return null;
@@ -183,7 +181,7 @@
     $('#cands').innerHTML = R.cands.map((c, i) => `<div class="cand${i ? '' : ' best'}" style="transition-delay:${(i * .12).toFixed(2)}s;--c:${(100 - (c.D - lo) / (hi - lo || 1) * 65).toFixed(0)}%">` +
       `<img src="${esc(c.img)}" alt="Remembered moment: ${esc(c.name)}"><span class="tagr">recalled</span>` +
       `<div class="cn"><b>${esc(c.name)}</b></div><div class="bar"><i></i></div></div>`).join('') +
-      `<p class="cands-note">Closest moments among ${D.wall ? D.wall.n : 750} remembered successes. None shares the pipe's table, colors or object.</p>`;
+      `<p class="cands-note">Closest moments among ${D.wall ? D.wall.n : 750} remembered successes: other objects, other scenes.</p>`;
     const cf = M.mem.close_f, phases = $('#phases');
     phases.style.setProperty('--pa', `${cf}fr`); phases.style.setProperty('--pc', `${nF - cf}fr`);
     phases.innerHTML = `<span class="ph a">reach and grasp</span><span class="ph c">carry and release</span><i class="head"></i>`;
@@ -365,17 +363,17 @@
 
   /* ── 7 results: the README's table as dumbbells ── */
   safe('results', () => {
-    const BIG = [[24.0, 68.6, 'OpenVLA-OFT · ManiSkill3'], [1.0, 40.6, 'OpenVLA-7B · SimplerEnv'], [10.0, 56.7, 'Real robot · unseen plate']];
+    const BIG = [[24.0, 68.6, 'Unseen scenes · simulation'], [1.0, 40.6, 'Real-to-sim'], [10.0, 56.7, 'Real robot · unseen plate']];
     const RES = [
-      ['LIBERO-Plus', 'seven kinds of perturbation', [['π0', 46.3, 63.3], ['π0.5', 85.7, 89.2], ['OpenVLA-OFT (L1)', 69.6, 80.9]]],
-      ['SimplerEnv Bridge', 'real-to-sim, WidowX arm', [['OpenVLA-7B', 1.0, 40.6], ['SpatialVLA', 42.7, 62.5]]],
-      ['FailureBench', 'starts where OpenVLA-OFT failed', [['OpenVLA-OFT', 13.1, 58.3], ['OpenVLA-OFT-GRPO', 48.2, 62.6], ['OpenVLA-OFT-PPO', 66.0, 70.7]]],
-      ['ManiSkill3', 'five kinds of unseen conditions', [['OpenVLA-OFT', 24.0, 68.6], ['OpenVLA-OFT-GRPO', 57.5, 72.0], ['OpenVLA-OFT-PPO', 75.9, 82.3]]],
-      ['Real robot: SO-ARM101', 'OpenVLA-OFT fine-tuned on the black plate', [['Black plate, as in training', 33.3, 61.7], ['White plate, unseen', 10.0, 56.7]]],
+      ['LIBERO-Plus', [['π0', 46.3, 63.3], ['π0.5', 85.7, 89.2], ['OpenVLA-OFT', 69.6, 80.9]]],
+      ['SimplerEnv', [['OpenVLA-7B', 1.0, 40.6], ['SpatialVLA', 42.7, 62.5]]],
+      ['FailureBench', [['OpenVLA-OFT', 13.1, 58.3], ['OpenVLA-OFT-GRPO', 48.2, 62.6], ['OpenVLA-OFT-PPO', 66.0, 70.7]]],
+      ['ManiSkill3', [['OpenVLA-OFT', 24.0, 68.6], ['OpenVLA-OFT-GRPO', 57.5, 72.0], ['OpenVLA-OFT-PPO', 75.9, 82.3]]],
+      ['Real robot', [['Black plate, as in training', 33.3, 61.7], ['White plate, unseen', 10.0, 56.7]]],
     ];
     $('#big').innerHTML = BIG.map(([a, b, s]) => `<div class="stat"><div class="n"><s>${a.toFixed(1)}</s><i>→</i><b data-to="${b}">${b.toFixed(1)}</b><small>%</small></div><p>${esc(s)}</p></div>`).join('');
     let k = 0;
-    $('#resCards').innerHTML = RES.map(([b, nt, rows], i) => `<div class="card${i === 4 ? ' robot' : ''}" data-a style="--i:${2 + i}"><h3>${esc(b)}</h3><p class="nt">${esc(nt)}</p>` +
+    $('#resCards').innerHTML = RES.map(([b, rows], i) => `<div class="card${i === 4 ? ' robot' : ''}" data-a style="--i:${2 + i}"><h3>${esc(b)}</h3>` +
       rows.map(([p, a, v]) => `<div class="db" style="--a:${a};--b:${v};--k:${k++}"><span class="nm">${esc(p)}</span><span class="trk"><i class="seg"></i><i class="pt pa"></i><i class="pt pb"></i>` +
         `<b class="va">${a.toFixed(1)}</b><b class="vb">${v.toFixed(1)}</b></span></div>`).join('') + '</div>').join('');
     hook('results', { on() {
@@ -392,10 +390,9 @@
     const track = $('#xTrack'), chips = $('#xChips');
     const fig = (cls, e, f, title, text) => `<figure class="${cls}"><div class="vbox" style="--poster:url('assets/ex/${e.key}/${f}.jpg')"><video src="assets/ex/${e.key}/${f}.mp4" poster="assets/ex/${e.key}/${f}.jpg" muted playsinline preload="none"></video>` +
       (cls === 'mm' ? '' : `<span class="end">${cls === 'fz' ? '✕ failed' : '✓ success'}</span>`) + `</div><figcaption><b>${esc(title)}</b>${esc(text)}</figcaption></figure>`;
-    track.innerHTML = list.map((e, i) => `<div class="slide${e.bench === 'LIBERO-Plus' ? ' sq' : ''}" data-i="${i}" role="group" aria-label="${esc(e.bench)}, ${esc(e.change)}">` +
-      `<p class="ttl"><b>${esc(e.bench)}</b> · ${esc(e.change)} · ${esc(e.policy)}</p>` +
-      fig('fz', e, 'frozen', `${e.policy} alone`, e.frozen) + fig('rg', e, 'raag', `${e.policy} + RAAG`, e.raag) + fig('mm', e, 'memory', 'Recalled memory', e.recalled) + '</div>').join('');
-    chips.innerHTML = list.map((e, i) => `<button type="button" role="tab" data-i="${i}">${esc(e.bench === 'SimplerEnv Bridge' ? 'SimplerEnv' : e.change)}</button>`).join('');
+    track.innerHTML = list.map((e, i) => `<div class="slide${e.bench === 'LIBERO-Plus' ? ' sq' : ''}" data-i="${i}" role="group" aria-label="${esc(e.change)}">` +
+      fig('fz', e, 'frozen', 'Model alone', e.frozen) + fig('rg', e, 'raag', 'With RAAG', e.raag) + fig('mm', e, 'memory', 'Recalled memory', e.recalled) + '</div>').join('');
+    chips.innerHTML = list.map((e, i) => `<button type="button" role="tab" data-i="${i}">${esc(e.change)}</button>`).join('');
     const slides = $$('.slide', track), cbtn = $$('button', chips);
     let cur = 0, on = false;
     const sets = slides.map(s => clipSet($$('figure', s)));

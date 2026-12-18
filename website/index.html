@@ -51,19 +51,17 @@
       <circle cx="404" cy="11" r="9" fill="none" stroke="var(--grip)" stroke-width="3"/>
     </svg>
     <p class="sub" data-a style="--i:2">Reuse a robot's past successes on new objects and scenes, with no retraining.</p>
-    <p class="tag" data-a style="--i:3">RAAG recalls where the gripper should be relative to the object, and steers the model there.</p>
     <div class="cta" data-a style="--i:4">
       <a class="btn p" href="https://arxiv.org/abs/2611.41672">Paper <span aria-hidden="true">↗</span></a>
       <a class="btn" href="https://github.com/JiaqiLi404/RAAG">Code <span aria-hidden="true">↗</span></a>
       <a class="btn" href="https://huggingface.co/skylake404/RAAG">Models and memories <span aria-hidden="true">↗</span></a>
-      <a class="btn" href="https://huggingface.co/datasets/skylake404/FailureBench">FailureBench <span aria-hidden="true">↗</span></a>
+      <a class="btn" href="https://huggingface.co/datasets/skylake404/FailureBench">Dataset <span aria-hidden="true">↗</span></a>
     </div>
     <p class="authors" data-a style="--i:5"><span>Jiaqi Li</span> · <span>Guangming Wang</span> · <span>Shuntian Zheng</span> · <span>Zitong Zhang</span> · <span>Hoang Hai Pham</span> · <span>Yu Fang</span> · <span>Sai Gu</span> · <span>Hesheng Wang</span> · <span>Yu Guan</span></p>
     </div>
     <!-- one example at a glance: the same start, the model alone and with RAAG, and the success RAAG recalled (filled from assets/data.js) -->
     <figure class="demo" id="demo" data-a style="--i:3" aria-label="Example: a pipe at an unseen position, the model alone and with RAAG"></figure>
   </div>
-  <p class="wall-note">Behind: our <b id="wallCount">750</b> remembered successes, each at its grasp.</p>
   <a class="cue" href="#problem" aria-label="Next section"><span></span></a>
 </section>
 
@@ -73,7 +71,7 @@
     <div class="col-text">
       <p class="from" data-a>Why this matters</p>
       <h2 data-a>Robot AI models fail in new scenes.</h2>
-      <p class="lead" data-a style="--i:1">A vision-language-action (VLA) model turns a camera image and an instruction into arm moves. Trained on demonstrations, it struggles in scenes unlike them.</p>
+      <p class="lead" data-a style="--i:1">A vision-language-action (VLA) model turns a camera image and an instruction into arm moves.</p>
       <div class="vla" data-a style="--i:2" role="img" aria-label="A VLA model takes a camera image and an instruction, and outputs the arm's moves">
         <div class="vin">
           <img src="assets/recall/now.jpg" alt="">
@@ -88,9 +86,9 @@
         </div>
       </div>
       <div class="pi" data-a style="--i:3">
-        <p>π0, a widely used VLA, on LIBERO-Plus</p>
-        <div><b>86.5%</b><span>success, new lighting</span></div>
-        <div><b class="bad">17.3%</b><span>success, camera moved</span></div>
+        <p>A widely used VLA's success rate</p>
+        <div><b>86.5%</b><span>new lighting</span></div>
+        <div><b class="bad">17.3%</b><span>camera moved</span></div>
       </div>
     </div>
     <div class="fails" id="fails"></div>
@@ -110,9 +108,9 @@
           <g class="demos"><rect x="24" y="26" width="56" height="40" rx="5"/><rect x="92" y="26" width="56" height="40" rx="5"/><rect x="160" y="26" width="56" height="40" rx="5"/><rect x="228" y="26" width="56" height="40" rx="5"/></g>
           <g class="plays" fill="#c9d1dc"><path d="M47 39 L59 46 L47 53Z"/><path d="M115 39 L127 46 L115 53Z"/><path d="M183 39 L195 46 L183 53Z"/><path d="M251 39 L263 46 L251 53Z"/></g>
           <text x="24" y="92">new demonstrations</text>
-          <text class="mdl m0" x="24" y="128">retraining π0 …</text>
-          <text class="mdl m1" x="24" y="128">retraining OpenVLA-OFT …</text>
-          <text class="mdl m2" x="24" y="128">retraining π0.5 …</text>
+          <text class="mdl m0" x="24" y="128">retraining model A …</text>
+          <text class="mdl m1" x="24" y="128">retraining model B …</text>
+          <text class="mdl m2" x="24" y="128">retraining model C …</text>
           <rect x="24" y="140" width="270" height="10" rx="5" fill="rgba(255,255,255,.08)"/>
           <rect class="fill" x="24" y="140" width="270" height="10" rx="5" fill="var(--obj)"/>
           <text x="24" y="180" class="dim">again for every model</text>
@@ -160,7 +158,7 @@
     <div class="col-text">
       <p class="from" data-a>So what part of a success does carry over?</p>
       <h2 data-a>Same shape, same grasp.</h2>
-      <p class="lead" data-a style="--i:1">A grasp depends on the object's <span class="o">shape and size</span>, rather than its colors or the table. So the <span class="g">gripper's position relative to the object</span> carries over to new scenes.</p>
+      <p class="lead" data-a style="--i:1">A grasp depends on the object's <span class="o">shape and size</span>, not its colors or the table. So the <span class="g">gripper's position relative to the object</span> carries over.</p>
       <ul class="checks" data-a style="--i:2">
         <li class="chg"><span class="k">Background</span><span class="v" id="bgName">wood</span><em>changes</em></li>
         <li class="chg"><span class="k">Appearance</span><span class="v" id="skName">red label</span><em>changes</em></li>
@@ -215,7 +213,6 @@
           <circle class="tcp" cx="320" cy="196" r="15" fill="none" stroke="var(--grip)" stroke-width="3.5"/>
         </g>
       </svg>
-      <figcaption>Six tables, five finishes, one grasp.</figcaption>
     </figure>
   </div>
 </section>
@@ -227,9 +224,9 @@
     <div class="m-head">
       <h2 data-a>Remember. Recall. Guide.</h2>
       <div class="steps" role="tablist" aria-label="Method steps" data-a style="--i:1">
-        <button role="tab" type="button" data-step="0"><b>Remember</b><span>the gripper's position relative to the object, through each success</span><i></i></button>
-        <button role="tab" type="button" data-step="1"><b>Recall</b><span>the moment that best matches now, by relation and shape</span><i></i></button>
-        <button role="tab" type="button" data-step="2"><b>Guide</b><span>the model to what that success did next, on the current object</span><i></i></button>
+        <button role="tab" type="button" data-step="0"><b>Remember</b><span>the gripper's position relative to the object</span><i></i></button>
+        <button role="tab" type="button" data-step="1"><b>Recall</b><span>the closest moment in memory</span><i></i></button>
+        <button role="tab" type="button" data-step="2"><b>Guide</b><span>the model to that success's next step</span><i></i></button>
       </div>
     </div>
     <div class="stage" id="stage" data-step="0" data-a style="--i:2">
@@ -244,7 +241,6 @@
           <span class="chip" id="memChip">gripper relative to the object</span>
         </figure>
         <div class="explain">
-          <p class="kicker">Remember</p>
           <h3>A past success: a potted plant onto a plate</h3>
           <p>RAAG stores where the gripper is relative to the object, then to the plate.</p>
           <div class="phases" id="phases"><span class="ph a">reach and grasp</span><span class="ph c">carry and release</span><i class="head"></i></div>
@@ -286,19 +282,19 @@
     <div class="advs">
       <article class="adv" data-a style="--i:2">
         <div class="av pv" id="pvObj" aria-label="Pairs of a remembered success and a new episode it guided"></div>
-        <div class="at"><h3>One success, many objects</h3><p>A potted plant's grasp guided a pipe's: a new object, look and place.</p></div>
+        <div class="at"><h3>One success, many objects</h3><p>A grasp carries over to a new object, look and place.</p></div>
       </article>
       <article class="adv" data-a style="--i:3">
         <div class="av hv"><canvas id="headCv" aria-label="RAAG nudging three kinds of action output toward the target: action tokens, flow samples and directly predicted actions"></canvas></div>
-        <div class="at"><h3>No training</h3><p>The model stays frozen. RAAG nudges its actions, whether tokens, flow samples or direct predictions.</p></div>
+        <div class="at"><h3>No training</h3><p>The model stays frozen; RAAG only nudges its actions.</p></div>
       </article>
       <article class="adv" data-a style="--i:4">
         <div class="av pv" id="pvModel" aria-label="Pairs of a success recorded with one model and an episode of another model it guided"></div>
-        <div class="at"><h3>One memory, many models</h3><p>π0.5's successes guide π0 and OpenVLA-OFT; SpatialVLA's guide OpenVLA-7B.</p></div>
+        <div class="at"><h3>One memory, many models</h3><p>Successes recorded with one model guide others.</p></div>
       </article>
       <article class="adv" data-a style="--i:5">
         <div class="av gv"><canvas id="growCanvas" aria-label="The memory filling up, one success at a time"></canvas><span class="hk"><b id="growN">0</b> successes</span></div>
-        <div class="at"><h3>Grows with every success</h3><p>Add a success and RAAG can recall it at once. Nothing is retrained.</p></div>
+        <div class="at"><h3>Grows with every success</h3><p>Each new success can be recalled at once.</p></div>
       </article>
     </div>
   </div>
@@ -315,7 +311,7 @@
       <div class="big" id="big" data-a style="--i:1"></div>
     </div>
     <div class="cards" id="resCards"></div>
-    <p class="fine" data-a style="--i:6">Model alone: our paper's baselines. With RAAG: the released code; on LIBERO-Plus, a 560-task subset. Real robot: SO-ARM101, 60 trials per plate.</p>
+    <p class="fine" data-a style="--i:6">Model alone: our paper's baselines. With RAAG: the released code (on LIBERO-Plus, a 560-task subset).</p>
   </div>
 </section>
 
@@ -326,7 +322,7 @@
       <div>
         <p class="from" data-a>What those gains look like:</p>
         <h2 data-a>Same start, with and without RAAG.</h2>
-        <p class="lead" data-a style="--i:1">We picked failures of the model alone; the results count every episode.</p>
+        <p class="lead" data-a style="--i:1">Picked from the model's failures.</p>
       </div>
       <div class="x-nav" data-a style="--i:2">
         <button type="button" class="arrow" id="xPrev" aria-label="Previous example">←</button>
@@ -344,7 +340,7 @@
     <div>
       <p class="from" data-a>All of it is open:</p>
       <h2 data-a>Try it yourself.</h2>
-      <p class="lead" data-a style="--i:1">Code, models, memories and the FailureBench dataset.</p>
+      <p class="lead" data-a style="--i:1">Code, models, memories and data.</p>
       <div class="cta" data-a style="--i:2">
         <a class="btn p" href="https://github.com/JiaqiLi404/RAAG#quick-start">Quick start <span aria-hidden="true">↗</span></a>
         <a class="btn" href="https://arxiv.org/abs/2611.41672">Paper <span aria-hidden="true">↗</span></a>
@@ -354,7 +350,7 @@
         <a href="https://github.com/JiaqiLi404/RAAG/blob/main/docs/DATA.md">Models and data</a>
         <a href="https://github.com/JiaqiLi404/RAAG/blob/main/docs/MEMORY.md">Build a memory</a>
         <a href="https://github.com/JiaqiLi404/RAAG/blob/main/docs/RUN.md">Run evaluations</a>
-        <a href="https://github.com/JiaqiLi404/RAAG/blob/main/docs/REAL_ROBOT.md">SO-ARM101 robot</a>
+        <a href="https://github.com/JiaqiLi404/RAAG/blob/main/docs/REAL_ROBOT.md">Real robot</a>
       </nav>
     </div>
     <div>
