@@ -528,32 +528,156 @@ h3 { font-weight: 600; font-size: clamp(20px, 1.8vw, 26px); line-height: 1.15; }
   .wall-note { display: none; }
   .dots { display: none; }
 }
+/* phones: each page is one screen tall; one swipe turns one page (main.js) */
 @media (max-width: 600px) {
-  .demo { padding: 10px; }
-  .demo .mm { grid-column: 1 / -1; }
-  .d-note { grid-column: 1 / -1; grid-row: auto; }
+  .top { padding: 10px var(--gut); }
   .links a:not(:first-child) { display: none; }
-  .fails { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .cards { grid-template-columns: minmax(0, 1fr); }
-  .card:nth-child(5) { grid-column: auto; }
-  .big { grid-template-columns: minmax(0, 1fr); }
-  .way, .adv { grid-template-columns: minmax(0, 1fr); }
-  .way figcaption { padding: 4px 4px 0; }
-  .vla { grid-template-columns: auto minmax(10px, 1fr) auto minmax(10px, 1fr) auto; padding: 12px; gap: 6px; }
-  .vin img { width: 72px; }
-  .say { font-size: 11.5px; max-width: 110px; }
-  .core { width: 64px; height: 64px; border-radius: 14px; }
-  .core b { font-size: 18px; }
-  .vout svg { width: 70px; height: 48px; }
+  .page { padding: 58px 0 14px; }
+  .wrap { padding-right: 0; }
+  h2 { font-size: 27px; line-height: 1.08; margin-bottom: 10px; }
+  h3 { font-size: 17px; }
+  .from { font-size: 13.5px; margin-bottom: 8px; }
+  .lead { font-size: 14.5px; line-height: 1.5; }
+  .btn { min-height: 38px; padding: 0 13px; font-size: 13.5px; }
+  .cta { gap: 8px; margin-top: 14px; }
+
+  /* 1 cover: title, the one example, links */
+  .hero { padding-top: 58px; }
+  .veil { background: linear-gradient(180deg, rgba(7, 8, 11, .72), rgba(7, 8, 11, .9) 30%, rgba(7, 8, 11, .9) 80%, rgba(7, 8, 11, .96)); }
+  .hero h1 { font-size: 60px; }
+  .rel { width: 62%; margin: 8px 0 12px; }
+  .sub { font-size: 17.5px; margin: 0; }
+  .tag, .cue { display: none; }
+  .demo { margin-top: 14px; padding: 9px; border-radius: 16px; background: rgba(9, 11, 15, .92); }
+  .d-top { margin: 0 2px 7px; font-size: 12.5px; gap: 2px 10px; }
+  .d-top span + span { font-size: 11.5px; }
+  .d-grid { gap: 8px; }
+  .demo .vbox { border-radius: 10px; }
+  .demo .lab { left: 5px; top: 5px; padding: 2px 8px; font-size: 11px; }
+  .demo .end { bottom: 6px; padding: 3px 10px; font-size: 12px; }
+  .demo .fz figcaption, .demo .rg figcaption { padding-top: 5px; font-size: 12px; }
+  .demo .mm { grid-column: 1 / -1; grid-template-columns: 76px minmax(0, 1fr); padding-top: 8px; }
+  .demo .mm figcaption { font-size: 12px; }
+  .d-note { grid-column: 1 / -1; grid-row: auto; padding-top: 6px; font-size: 11px; }
+  .hero .authors { margin-top: 12px; font-size: 11.5px; line-height: 1.5; }
+
+  /* 2 problem: three failures in a row, two rows */
+  .problem .split { gap: 14px; }
+  .vla { grid-template-columns: auto minmax(10px, 1fr) auto minmax(10px, 1fr) auto; margin: 12px 0; padding: 10px; gap: 6px; }
+  .vin img { width: 64px; }
+  .say { font-size: 11px; max-width: 104px; }
+  .core { width: 56px; height: 56px; border-radius: 13px; }
+  .core b { font-size: 16px; }
+  .core span { font-size: 10.5px; }
+  .vout { font-size: 11.5px; }
+  .vout svg { width: 60px; height: 40px; }
+  .pi { gap: 6px 8px; }
+  .pi div { padding: 7px 12px 8px; }
+  .pi b { font-size: 24px; }
+  .pi p, .pi span { font-size: 12px; }
+  .fails { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .tile { border-radius: 10px; }
+  .tile .tc { left: 4px; top: 4px; padding: 2px 5px; font-size: 10px; }
+
+  /* 3 today's fixes: each one a row, the picture beside the words */
+  .head { margin-bottom: 12px; }
+  .ways { gap: 8px; }
+  .way { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 10px; padding: 8px; border-radius: 14px; }
+  .way svg { border-radius: 9px; }
+  .way svg text { font-size: 16px; }
+  .way svg text.mdl { font-size: 17px; }
+  .way figcaption { padding: 0; font-size: 13px; line-height: 1.4; }
+  .way figcaption b { font-size: 16px; margin-bottom: 2px; }
+  .so { margin-top: 12px; font-size: 15px; }
+
+  /* 4 insight */
+  .insight .split { gap: 12px; }
+  .checks { margin-top: 12px; gap: 5px; }
+  .checks li { padding: 7px 10px; gap: 8px; border-radius: 10px; font-size: 14px; }
+  .checks .v, .checks em { font-size: 12px; }
+  .checks em { min-width: 56px; }
+  .morph svg { width: auto; height: min(270px, 34svh); aspect-ratio: 4 / 3; margin: 0 auto; border-radius: 16px; }
+  .morph figcaption { margin-top: 6px; font-size: 12px; text-align: center; }
+
+  /* 5 method */
+  .m-head { gap: 10px; margin-bottom: 10px; }
   .steps { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
   .steps button { padding: 10px 10px 13px; text-align: center; }
   .steps button b { font-size: 16px; margin: 0; }
-  .veil { background: linear-gradient(180deg, rgba(7, 8, 11, .72), rgba(7, 8, 11, .9) 30%, rgba(7, 8, 11, .9) 80%, rgba(7, 8, 11, .96)); }
-  .x-nav { display: none; }
-  .code pre { padding-top: 46px; }
   .steps button span { display: none; }
-  .slide { grid-template-columns: minmax(0, 1fr); }
+
+  /* 6 what RAAG adds: four rows, the picture beside the words */
+  .advs { gap: 8px; }
+  .adv { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 10px; padding: 8px; border-radius: 14px; }
+  .av { border-radius: 9px; }
+  .hv, .gv { aspect-ratio: 16 / 10; }
+  .at h3 { font-size: 15px; margin-bottom: 3px; }
+  .at p { font-size: 12.5px; line-height: 1.42; }
+  .pv .ps { gap: 3px; }
+  .pv figure { border-radius: 7px; }
+  .pv figcaption { left: 3px; bottom: 3px; padding: 2px 4px; font-size: 9.5px; }
+  .pv figcaption b { font-size: 8.5px; }
+  .hk { top: 5px; right: 5px; padding: 1px 6px; font-size: 10.5px; }
+  .gv .hk { left: 5px; }
+
+  /* 7 results */
+  .r-head { gap: 10px; margin-bottom: 10px; }
+  .r-head h2 { margin: 0; font-size: 26px; }
+  .big { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .stat { padding: 8px 6px; border-radius: 12px; }
+  .stat .n { font-size: clamp(13px, 3.9vw, 16px); letter-spacing: -.02em; }
+  .stat p { font-size: 10.5px; line-height: 1.3; }
+  .cards { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .card, .card:nth-child(4), .card:nth-child(5) { grid-column: auto; padding: 7px 10px 3px; border-radius: 12px; }
+  .card h3 { font-size: 14.5px; }
+  .card .nt { display: none; }
+  .db { grid-template-columns: 7.8em minmax(0, 1fr); gap: 0 8px; padding: 1px 0; }
+  .db .nm { font-size: 11.5px; }
+  .db .trk { height: 27px; }
+  .db .va, .db .vb { font-size: 10.5px; }
+  .fine { margin-top: 6px; font-size: 11px; }
+
+  /* 8 videos: the model alone and with RAAG side by side, the recalled success below */
+  .x-nav { display: none; }
+  .x-head .lead { font-size: 13.5px; }
+  .chips { gap: 5px; padding: 10px 0 8px; }
+  .chips button { min-height: 34px; padding: 0 11px; font-size: 12.5px; }
+  .track { gap: 16px; }
+  .slide { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .slide .ttl { font-size: 12.5px; }
+  .slide .vbox { border-radius: 10px; }
+  .slide .end { font-size: 15px; }
+  .slide figcaption { padding-top: 6px; font-size: 12px; line-height: 1.4; }
+  .slide figcaption b { font-size: 12.5px; }
+  .slide .mm { grid-column: 1 / -1; display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 10px; align-items: center;
+    padding-top: 8px; border-top: 1px dashed rgba(74, 168, 255, .35); }
+  .slide .mm figcaption { padding: 0; }
+
+  /* 9 get started */
+  .start .split { gap: 16px; }
+  .docs { gap: 6px; margin-top: 12px; }
+  .docs a { min-height: 34px; padding: 6px 11px; font-size: 13px; }
+  .code { margin-top: 10px; }
+  .code pre { padding: 42px 12px 12px; font-size: 10.5px; line-height: 1.5; }
+  #bib { padding-right: 12px; }
+  .thanks { margin-top: 10px; font-size: 12px; }
 }
+/* short phones (most, once the browser's bars are counted): the three headline numbers are also in the cards below */
+@media (max-width: 600px) and (max-height: 760px) { .big { display: none; } }
+/* phones and tablets: no blur, blending or glow filters, which are slow to paint there */
+@media (pointer: coarse), (max-width: 600px) {
+  .js [data-a] { filter: none; transition-property: opacity, transform; }
+  .btn, .demo, .tile .tc, .shot figcaption, .top.solid { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .top.solid { background: rgba(7, 8, 11, .94); }
+  .tile::after, .slide.sq .vbox::before { display: none; }
+  .tile:hover video { animation: none; }
+  .on #morph .vec { animation-name: vecLite; }
+}
+@keyframes vecLite { 0%, 38% { stroke-width: 4; opacity: .75; } 48%, 70% { stroke-width: 6; opacity: 1; } 82%, 100% { stroke-width: 4; opacity: .75; } }
+/* touch screens: main.js turns the page, so the browser's own vertical panning is off (on every element, since a row
+   that scrolls sideways would otherwise pass a vertical swipe on to the page); those rows still scroll sideways */
+html.swipe { scroll-snap-type: none; }
+html.swipe body, html.swipe body * { touch-action: pan-x pinch-zoom; }
 @media (max-height: 760px) and (min-width: 901px) {
   .page { padding: 72px 0 32px; }
   h2 { font-size: clamp(30px, 3.6vw, 46px); }

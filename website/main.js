@@ -5,6 +5,9 @@
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // phones and tablets draw lighter: fewer canvas pixels and at most 30 frames a second
+  const LITE = matchMedia('(pointer: coarse)').matches || innerWidth <= 600;
+  const due = (o, now, ms = 32) => { if (!LITE) return true; if (now - (o.t || 0) < ms) return false; o.t = now; return true; };
   const EX = Object.fromEntries(D.examples.map(e => [e.key, e]));
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const safe = (name, fn) => { try { fn(); } catch (err) { console.error('[raag]', name, err); } };
@@ -32,7 +35,7 @@
   const rng = seed => () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   const shuffle = (a, r) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-  const fit = cv => { const r = cv.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1);
+  const fit = (cv, cap = 2) => { const r = cv.getBoundingClientRect(), dpr = Math.min(cap, devicePixelRatio || 1);
     cv._w = r.width; cv._h = r.height; cv._dpr = dpr; cv.width = Math.max(1, Math.round(r.width * dpr)); cv.height = Math.max(1, Math.round(r.height * dpr)); };
   const sprite = new Image();
   if (D.wall) sprite.src = D.wall.src;
@@ -50,12 +53,13 @@
     let nextPulse = 3.4;
     hero.addEventListener('pointermove', e => { const b = cv.getBoundingClientRect(); px = e.clientX - b.left; py = e.clientY - b.top; has = e.pointerType === 'mouse'; });
     hero.addEventListener('pointerleave', () => { has = false; });
-    const wallRO = new ResizeObserver(() => fit(cv));
+    const wallRO = new ResizeObserver(() => fit(cv, LITE ? 1 : 2)), tick = {};
     wallRO.observe(cv);
     $('#wallCount').textContent = n;
     function draw(now) {
       raf = on && !RM ? requestAnimationFrame(draw) : 0;
       if (!sprite.complete || !sprite.naturalWidth || !cv._w) { if (on && !raf) raf = requestAnimationFrame(draw); return; }
+      if (!due(tick, now, 48)) return;
       if (!t0) t0 = now;
       const t = RM ? 60 : (now - t0) / 1000, w = cv._w, h = cv._h;
       ctx.setTransform(cv._dpr, 0, 0, cv._dpr, 0, 0);
@@ -217,42 +221,62 @@
       key(d) { go((step + d + 3) % 3); } });
   });
 
-  /* ── 6b what RAAG adds: the memory fills up, a new success lands now and then ── */
+  /* ── 6b what RAAG adds: the memory fills up, a new success lands now and then ──
+     A tile that has landed is drawn once, onto a layer of its own; a frame copies that layer and draws only the few
+     tiles still landing and the pulse (redrawing all 750 tiles every frame made phones stutter). */
   safe('memory', () => {
     const W = D.wall, cv = $('#growCanvas');
     if (!W || !cv) return;
-    const ctx = cv.getContext('2d'), n = W.n, r = rng(5);
+    const ctx = cv.getContext('2d'), n = W.n, r = rng(5), cap = LITE ? 1.5 : 2;
     const tileOf = shuffle([...Array(n).keys()], r), at = new Float32Array(n);
     for (let s = 0; s < n; s++) at[s] = Math.min(1, s / n * .82 + r() * .18);
-    const num = $('#growN'), FILL = 4.6;
-    let on = false, raf = 0, t0 = 0, pulse = { slot: -1, t: 0 }, nextPulse = FILL + .6;
-    const growRO = new ResizeObserver(() => fit(cv));
+    const num = $('#growN'), FILL = 4.6, tick = {};
+    const layer = document.createElement('canvas'), lctx = layer.getContext('2d'), landed = new Uint8Array(n);
+    let on = false, raf = 0, t0 = 0, size = '', shown = -1, cols = 1, cw = 1, ch = 1, pulse = { slot: -1, t: 0 }, nextPulse = FILL + .6;
+    const growRO = new ResizeObserver(() => fit(cv, cap));
     growRO.observe(cv);
+    const kOf = (s, t) => (t - (.3 + at[s] * FILL)) / .45;
+    const tile = (c, s, a, sc) => { const x = (s % cols) * cw, y = Math.floor(s / cols) * ch, idx = tileOf[s];
+      c.globalAlpha = a;
+      c.drawImage(sprite, (idx % W.cols) * W.tw, Math.floor(idx / W.cols) * W.th, W.tw, W.th,
+        x + cw * (1 - sc) / 2 + .5, y + ch * (1 - sc) / 2 + .5, cw * sc - 1, ch * sc - 1);
+      return [x, y]; };
+    function reset() {   // the empty memory, at the canvas's current size
+      const w = cv._w, h = cv._h;
+      cols = Math.max(1, Math.round(Math.sqrt(n * (w / h) * .75))); cw = w / cols; ch = h / Math.ceil(n / cols);
+      layer.width = cv.width; layer.height = cv.height; size = `${cv.width}x${cv.height}`; landed.fill(0);
+      lctx.setTransform(cv._dpr, 0, 0, cv._dpr, 0, 0); lctx.globalAlpha = 1; lctx.fillStyle = '#0c0f14'; lctx.fillRect(0, 0, w, h);
+      lctx.globalAlpha = .5; lctx.strokeStyle = 'rgba(255,255,255,.06)'; lctx.lineWidth = 1;
+      for (let s = 0; s < n; s++) lctx.strokeRect((s % cols) * cw + 1, Math.floor(s / cols) * ch + 1, cw - 2, ch - 2);
+    }
     function draw(now) {
       raf = on ? requestAnimationFrame(draw) : 0;
-      if (!sprite.complete || !sprite.naturalWidth || !cv._w) return;
-      if (!t0) t0 = now;
-      const t = RM ? 99 : (now - t0) / 1000, w = cv._w, h = cv._h;
-      const cols = Math.max(1, Math.round(Math.sqrt(n * (w / h) * .75))), rows = Math.ceil(n / cols), cw = w / cols, ch = h / rows;
-      ctx.setTransform(cv._dpr, 0, 0, cv._dpr, 0, 0); ctx.globalAlpha = 1; ctx.fillStyle = '#0c0f14'; ctx.fillRect(0, 0, w, h);
+      if (!sprite.complete || !sprite.naturalWidth || !cv._w || !due(tick, now)) return;
+      if (!t0) { t0 = now; size = ''; }
+      if (size !== `${cv.width}x${cv.height}`) reset();
+      const t = RM ? 99 : (now - t0) / 1000, landing = [];
       if (t > nextPulse) { pulse = { slot: Math.floor(r() * n), t }; nextPulse = t + 1.4 + r() * .8; }
-      let shown = 0;
+      let count = 0;
       for (let s = 0; s < n; s++) {
-        const x = (s % cols) * cw, y = Math.floor(s / cols) * ch, a0 = .3 + at[s] * FILL, k = (t - a0) / .45;
-        if (k <= 0) { ctx.globalAlpha = .5; ctx.strokeStyle = 'rgba(255,255,255,.06)'; ctx.lineWidth = 1; ctx.strokeRect(x + 1, y + 1, cw - 2, ch - 2); continue; }
-        shown++;
-        const e = ease(Math.min(1, k)), sc = .55 + .45 * e, idx = tileOf[s];
-        ctx.globalAlpha = e;
-        ctx.drawImage(sprite, (idx % W.cols) * W.tw, Math.floor(idx / W.cols) * W.th, W.tw, W.th,
-          x + cw * (1 - sc) / 2 + .5, y + ch * (1 - sc) / 2 + .5, cw * sc - 1, ch * sc - 1);
-        const fl = k < 1 ? (1 - k) * .55 : 0;
-        if (fl > 0) { ctx.globalAlpha = fl; ctx.fillStyle = '#3ddc97'; ctx.fillRect(x, y, cw, ch); }
-        if (pulse.slot === s && t - pulse.t < 1.6) { const q = (t - pulse.t) / 1.6, rad = 3 + q * 16; ctx.globalAlpha = 1 - q; ctx.strokeStyle = '#3ddc97'; ctx.lineWidth = 2;
-          ctx.beginPath(); ctx.arc(x + cw / 2, y + ch / 2, rad, 0, 7); ctx.stroke(); }
+        const k = kOf(s, t);
+        if (k <= 0) continue;
+        count++;
+        if (k < 1) landing.push(s);
+        else if (!landed[s]) { landed[s] = 1; tile(lctx, s, 1, 1); }
       }
-      num.textContent = shown;
+      ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.drawImage(layer, 0, 0);
+      ctx.setTransform(cv._dpr, 0, 0, cv._dpr, 0, 0);
+      landing.forEach(s => { const k = kOf(s, t), e = ease(k), [x, y] = tile(ctx, s, e, .55 + .45 * e);
+        ctx.globalAlpha = (1 - k) * .55; ctx.fillStyle = '#3ddc97'; ctx.fillRect(x, y, cw, ch); });
+      const ps = pulse.slot;
+      if (ps >= 0 && kOf(ps, t) > 0 && t - pulse.t < 1.6) {
+        const q = (t - pulse.t) / 1.6, x = (ps % cols) * cw, y = Math.floor(ps / cols) * ch;
+        ctx.globalAlpha = 1 - q; ctx.strokeStyle = '#3ddc97'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(x + cw / 2, y + ch / 2, 3 + q * 16, 0, 7); ctx.stroke();
+      }
+      if (count !== shown) { shown = count; num.textContent = count; }
     }
-    hook('why', { on() { on = true; t0 = 0; if (!raf) raf = requestAnimationFrame(draw); }, off() { on = false; } });
+    hook('why', { on() { on = true; t0 = 0; pulse = { slot: -1, t: 0 }; nextPulse = FILL + .6; if (!raf) raf = requestAnimationFrame(draw); }, off() { on = false; } });
     sprite.addEventListener('load', () => { if (on && !raf) raf = requestAnimationFrame(draw); });
   });
 
@@ -261,6 +285,7 @@
     const cv = $('#headCv');
     if (!cv) return;
     let on = false, raf = 0, t0 = 0;
+    const tick = {}, small = (w, h) => w < 240 || h < 120, font = sm => `${sm ? 10 : 12}px Inter, system-ui, sans-serif`;
     const headRO = new ResizeObserver(() => fit(cv));
     headRO.observe(cv);
     const k = t => { const c = t % 6.4; return c < 1.3 ? 0 : c < 2.6 ? ease((c - 1.3) / 1.3) : c < 5.1 ? 1 : 1 - ease((c - 5.1) / 1.3); };
@@ -273,7 +298,7 @@
     const rr = rng(3), M = 26, y0 = [...Array(M)].map(() => (rr() * 2 - 1) * .95), zz = [...Array(M)].map(() => rr() * 2 - 1);
     const DRAW = {
       tokens(ctx, w, h, g) {
-        const pad = 18, top = 46, base = h - 38, bw = (w - 2 * pad) / N, p = softmax(L0.map((l, i) => l + g * bias[i]));
+        const sm = small(w, h), pad = sm ? 10 : 18, top = sm ? 24 : 46, base = h - (sm ? 22 : 38), bw = (w - 2 * pad) / N, p = softmax(L0.map((l, i) => l + g * bias[i]));
         const X = x => pad + (x + 1) / 2 * (w - 2 * pad);
         let am = 0; p.forEach((v, i) => { if (v > p[am]) am = i; });
         ctx.globalAlpha = .12 + .55 * g; ctx.strokeStyle = blue; ctx.lineWidth = 1.5; ctx.setLineDash([5, 5]); ctx.beginPath();
@@ -281,15 +306,16 @@
         p.forEach((v, i) => { const hh = v / pMax * (base - top), near = Math.exp(-((xs[i] - u) ** 2) / .05) * g;
           ctx.globalAlpha = 1; ctx.fillStyle = near > .3 ? blue : i === am ? ink : '#5c6676'; ctx.globalAlpha = .45 + .55 * Math.max(near, i === am ? 1 : 0);
           ctx.fillRect(pad + i * bw + 1.5, base - hh, bw - 3, hh); });
-        ctx.globalAlpha = 1; ctx.fillStyle = blue; ctx.beginPath(); ctx.moveTo(X(u), base + 6); ctx.lineTo(X(u) - 6, base + 15); ctx.lineTo(X(u) + 6, base + 15); ctx.fill();
+        const m0 = sm ? 3 : 6, m1 = sm ? 9 : 15, ly = base + (sm ? 19 : 30);
+        ctx.globalAlpha = 1; ctx.fillStyle = blue; ctx.beginPath(); ctx.moveTo(X(u), base + m0); ctx.lineTo(X(u) - 6, base + m1); ctx.lineTo(X(u) + 6, base + m1); ctx.fill();
         ctx.strokeStyle = 'rgba(255,255,255,.15)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(pad, base + .5); ctx.lineTo(w - pad, base + .5); ctx.stroke();
-        ctx.font = '12px Inter, system-ui, sans-serif';
-        txt(ctx, 'target', X(u), base + 30, blue, 'center'); txt(ctx, 'tokens', pad, base + 30);
-        txt(ctx, g > .5 ? 'action tokens, nudged by RAAG' : 'action tokens', pad, 18, g > .5 ? blue : dim);
+        ctx.font = font(sm);
+        txt(ctx, 'target', X(u), ly, blue, 'center'); txt(ctx, 'tokens', pad, ly);
+        txt(ctx, g > .5 ? (sm ? 'nudged by RAAG' : 'action tokens, nudged by RAAG') : 'action tokens', pad, sm ? 13 : 18, g > .5 ? blue : dim);
         txt(ctx, 'chosen', pad + am * bw + bw / 2, base - p[am] / pMax * (base - top) - 8, ink, 'center');
       },
       flow(ctx, w, h, g, t) {
-        const pad = 20, X = s => pad + s * (w - 2 * pad), Y = v => h / 2 - v * h * .36, m = -.42, uu = .5, S = 36;
+        const sm = small(w, h), pad = sm ? 10 : 20, X = s => pad + s * (w - 2 * pad), Y = v => h / 2 - v * h * .36, m = -.42, uu = .5, S = 36;
         ctx.globalAlpha = .14; ctx.fillStyle = '#9aa5b5'; ctx.fillRect(X(.9), Y(m + .17), w - pad - X(.9), Y(m - .17) - Y(m + .17));
         ctx.globalAlpha = .08 + .2 * g; ctx.fillStyle = blue; ctx.fillRect(X(.9), Y(uu + .15), w - pad - X(.9), Y(uu - .15) - Y(uu + .15));
         const path = (j, s) => { const e = ease(s), a = m + .14 * zz[j], b = uu + .1 * zz[j]; return y0[j] * (1 - e) + (a + g * s * s * (b - a)) * e; };
@@ -299,13 +325,13 @@
           const s = (t * .32 + j / M) % 1; ctx.globalAlpha = .95; ctx.fillStyle = s > .85 ? (g > .5 ? blue : ink) : ink;
           ctx.beginPath(); ctx.arc(X(s), Y(path(j, s)), 2.2, 0, 7); ctx.fill();
         }
-        ctx.globalAlpha = 1; ctx.font = '12px Inter, system-ui, sans-serif';
-        txt(ctx, 'noise', pad, h - 12); txt(ctx, 'action', w - pad, h - 12, dim, 'right');
-        txt(ctx, 'target', w - pad - 4, Y(uu + .15) - 6, blue, 'right'); txt(ctx, "model's own", w - pad - 4, Y(m - .17) + 15, dim, 'right');
-        txt(ctx, g > .5 ? 'flow samples, nudged by RAAG' : 'flow samples', pad, 18, g > .5 ? blue : dim);
+        ctx.globalAlpha = 1; ctx.font = font(sm);
+        txt(ctx, 'noise', pad, h - (sm ? 5 : 12)); txt(ctx, 'action', w - pad, h - (sm ? 5 : 12), dim, 'right');
+        txt(ctx, 'target', w - pad - 4, Y(uu + .15) - 6, blue, 'right'); txt(ctx, "model's own", w - pad - 4, Y(m - .17) + (sm ? 12 : 15), dim, 'right');
+        txt(ctx, g > .5 ? (sm ? 'nudged by RAAG' : 'flow samples, nudged by RAAG') : 'flow samples', pad, sm ? 13 : 18, g > .5 ? blue : dim);
       },
       chunk(ctx, w, h, g) {
-        const S = [w * .1, h * .8], Pp = [w * .9, h * .72], O = [w * .66, h * .44], T = [w * .66, h * .24];
+        const sm = small(w, h), S = [w * .1, h * .8], Pp = [w * .9, h * .72], O = [w * .66, h * .44], T = [w * .66, h * .24];
         const bez = (a, c, b, s) => [(1 - s) ** 2 * a[0] + 2 * (1 - s) * s * c[0] + s * s * b[0], (1 - s) ** 2 * a[1] + 2 * (1 - s) * s * c[1] + s * s * b[1]];
         const K = 8, pol = [], tar = [], mix = [];
         for (let i = 1; i <= K; i++) { const s = i / K; pol.push(bez(S, [w * .45, h * .55], Pp, s)); tar.push(bez(S, [w * .3, h * .3], T, s)); }
@@ -317,16 +343,16 @@
         ctx.strokeStyle = blue; ctx.lineWidth = 2.2; ctx.beginPath(); ctx.arc(T[0], T[1], 9, 0, 7); ctx.stroke();
         ctx.setLineDash([3, 3]); ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(O[0], O[1] - 7); ctx.lineTo(T[0], T[1] + 10); ctx.stroke(); ctx.setLineDash([]);
         ctx.fillStyle = orange; ctx.beginPath(); ctx.arc(O[0], O[1], 6, 0, 7); ctx.fill();
-        ctx.font = '12px Inter, system-ui, sans-serif';
-        txt(ctx, 'target', T[0] + 14, T[1] + 4, blue); txt(ctx, 'object', O[0], O[1] + 24, orange, 'center');
-        txt(ctx, "model's own", Pp[0] - 4, Pp[1] + 20, dim, 'right'); txt(ctx, 'gripper', S[0] - 2, S[1] + 20, dim);
-        txt(ctx, g > .5 ? 'predicted actions, nudged by RAAG' : 'predicted actions', 18, 18, g > .5 ? blue : dim);
+        ctx.font = font(sm);
+        txt(ctx, 'target', T[0] + 14, T[1] + 4, blue); txt(ctx, 'object', O[0], O[1] + (sm ? 19 : 24), orange, 'center');
+        txt(ctx, "model's own", Pp[0] - 4, Pp[1] + (sm ? 15 : 20), dim, 'right'); txt(ctx, 'gripper', S[0] - 2, S[1] + (sm ? 15 : 20), dim);
+        txt(ctx, g > .5 ? (sm ? 'nudged by RAAG' : 'predicted actions, nudged by RAAG') : 'predicted actions', sm ? 10 : 18, sm ? 13 : 18, g > .5 ? blue : dim);
       },
     };
     const KINDS = ['tokens', 'flow', 'chunk'], CYC = 6.4;
     function frame(now) {
       raf = on && !RM ? requestAnimationFrame(frame) : 0;
-      if (!cv._w) return;
+      if (!cv._w || !due(tick, now)) return;
       if (!t0) t0 = now;
       const t = (now - t0) / 1000, g = RM ? 1 : k(t), c = t % CYC, kind = KINDS[Math.floor(t / CYC) % 3];
       const ctx = cv.getContext('2d'); ctx.setTransform(cv._dpr, 0, 0, cv._dpr, 0, 0); ctx.globalAlpha = 1;
@@ -403,19 +429,23 @@
     }));
   });
 
-  /* ── fit: on wide screens each page is one screen; content that would not fit is zoomed out a little ── */
+  /* ── fit: each page is one screen; content that would not fit is zoomed out a little ── */
   safe('fit', () => {
     const wraps = $$('.page > .wrap');
     let raf = 0;
     function fitAll() {
       raf = 0;
-      const wide = innerWidth > 900 && !RM;
-      wraps.forEach(w => { w.style.zoom = ''; });
-      if (!wide) return;
+      wraps.forEach(w => { w.style.zoom = ''; w.style.width = ''; });
+      if (RM) return;
+      const narrow = innerWidth <= 900, least = innerWidth <= 600 ? .66 : .7;
       wraps.forEach(w => {
-        const p = w.parentElement, cs = getComputedStyle(p);
-        const avail = innerHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom), h = w.getBoundingClientRect().height;
-        if (h > avail + 1) w.style.zoom = Math.max(.7, (avail - 2) / h).toFixed(3);
+        const p = w.parentElement, cs = getComputedStyle(p), r = w.getBoundingClientRect();
+        const avail = innerHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+        if (r.height <= avail + 1) return;
+        // on narrow screens pictures take the full width, and zoom alone would not shrink them: the width is held
+        // too, so the whole page scales alike
+        if (narrow) w.style.width = `${r.width}px`;
+        w.style.zoom = Math.max(least, (avail - 2) / r.height).toFixed(3);
       });
     }
     const later = () => { if (!raf) raf = requestAnimationFrame(fitAll); };
@@ -461,13 +491,14 @@
     sync();
 
     /* One gesture, one page. On wide screens the wheel, a trackpad swipe and the paging keys move exactly one page:
-       the browser's own snapping can skip pages on a fast swipe. Phones keep native scrolling. */
+       the browser's own snapping can skip pages on a fast swipe. On touch screens one swipe turns one page. */
+    const root = document.documentElement;
     const wide = () => innerWidth > 900 && !RM;
+    const swiping = () => root.classList.contains('swipe');
     const at = () => { const y = scrollY + innerHeight / 2; let k = 0; pages.forEach((p, i) => { if (p.offsetTop <= y) k = i; }); return k; };
     let moving = false, lastT = 0, gest = { dir: 0, acc: 0, fired: false };
-    function goPage(i) {
-      i = Math.max(0, Math.min(pages.length - 1, i));
-      const y = pages[i].offsetTop;
+    function glide(y) {
+      y = Math.max(0, Math.min(root.scrollHeight - innerHeight, Math.round(y)));
       if (Math.abs(scrollY - y) < 2) return;
       moving = true;
       scrollTo({ top: y, behavior: RM ? 'auto' : 'smooth' });
@@ -475,9 +506,17 @@
       const wait = () => { if (Math.abs(scrollY - y) < 2 || performance.now() - t0 > 1400) moving = false; else requestAnimationFrame(wait); };
       requestAnimationFrame(wait);
     }
+    const goPage = i => glide(pages[Math.max(0, Math.min(pages.length - 1, i))].offsetTop);
     // a page taller than the window (a very short window) scrolls within itself before turning
     const inside = dir => { const p = pages[at()], y0 = p.offsetTop, y1 = y0 + p.offsetHeight;
       return dir > 0 ? scrollY + innerHeight < y1 - 2 : scrollY > y0 + 2; };
+    function step(dir) {
+      if (moving) return;
+      const i = at(), y0 = pages[i].offsetTop, y1 = y0 + pages[i].offsetHeight;
+      if (dir > 0 && scrollY + innerHeight < y1 - 2) glide(Math.min(y1 - innerHeight, scrollY + innerHeight * .8));
+      else if (dir < 0 && scrollY > y0 + 2) glide(Math.max(y0, scrollY - innerHeight * .8));
+      else goPage(i + dir);
+    }
     addEventListener('wheel', e => {
       if (!wide() || e.ctrlKey || !e.deltaY || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
       // when the event was made, not when it was handled: a busy page delays events, and must not split a swipe in two
@@ -494,8 +533,47 @@
     }, { passive: false });
     $$('#dots a, #story a, .cue').forEach(a => a.addEventListener('click', e => {
       const i = pages.findIndex(p => '#' + p.id === a.getAttribute('href'));
-      if (i >= 0 && wide()) { e.preventDefault(); goPage(i); }
+      if (i >= 0 && (wide() || swiping())) { e.preventDefault(); goPage(i); }
     }));
+
+    /* Touch screens: a swipe up or down turns one page (or moves within a page taller than the screen). The browser's
+       own vertical panning is off there (style.css: html.swipe), so a hard flick cannot fly past pages; sideways rows
+       (the example videos, their chips) still scroll by themselves. Pinch-zoomed in, native panning comes back. */
+    if (!RM && matchMedia('(pointer: coarse)').matches) {
+      root.classList.add('swipe');
+      const vv = window.visualViewport;
+      if (vv) vv.addEventListener('resize', () => root.classList.toggle('swipe', vv.scale < 1.02));
+      let g = null;
+      const fire = dir => { g.fired = true; step(dir); };
+      addEventListener('touchstart', e => {
+        const t = e.touches[0];
+        g = e.touches.length === 1 && swiping() ? { x: t.clientX, y: t.clientY, t: e.timeStamp, axis: '', fired: false } : null;
+      }, { passive: true });
+      // browsers that cannot switch vertical panning off in CSS are stopped here instead
+      const css = window.CSS && CSS.supports && CSS.supports('touch-action', 'pan-x pinch-zoom');
+      addEventListener('touchmove', e => {
+        if (!g) return;
+        if (e.touches.length !== 1) { g = null; return; }
+        const dx = e.touches[0].clientX - g.x, dy = e.touches[0].clientY - g.y;
+        if (!g.axis && Math.hypot(dx, dy) > 8) g.axis = Math.abs(dy) > Math.abs(dx) ? 'y' : 'x';
+        if (g.axis !== 'y') return;
+        if (!css && e.cancelable) e.preventDefault();
+        if (!g.fired && Math.abs(dy) > 44) fire(dy < 0 ? 1 : -1);
+      }, { passive: css });
+      addEventListener('touchend', e => {
+        if (!g) return;
+        const t = e.changedTouches[0], dx = t.clientX - g.x, dy = t.clientY - g.y;
+        // a short, quick flick turns the page too
+        if (!g.fired && Math.abs(dy) > 18 && Math.abs(dy) > 1.2 * Math.abs(dx) && e.timeStamp - g.t < 320) fire(dy < 0 ? 1 : -1);
+        g = null;
+      }, { passive: true });
+      addEventListener('touchcancel', () => { g = null; }, { passive: true });
+      // after a turn of the phone, back to the top of the page on screen
+      let rt = 0;
+      const align = () => { if (swiping() && !moving) { const y = pages[at()].offsetTop; if (Math.abs(scrollY - y) > 1) scrollTo({ top: y }); } };
+      addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(align, 250); });
+      addEventListener('load', align);
+    }
 
     const STEP = { PageDown: 1, PageUp: -1, ArrowDown: 1, ArrowUp: -1, ' ': 1 };
     addEventListener('keydown', e => {
