@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RAAG: Retrieval-Augmented Action Generation</title>
+<meta name="description" content="RAAG lets frozen vision-language-action models reuse past successes on new objects and scenes, without retraining. It recalls from past successes where the gripper should be relative to the object, and steers the model's actions there.">
+<meta property="og:title" content="RAAG: Training-Free Retrieval-Augmented Action Generation">
+<meta property="og:description" content="Reuse a robot's past successes on new objects and scenes, without retraining: RAAG recalls from past successes where the gripper should be relative to the object, and steers the model's actions there.">
+<meta property="og:url" content="https://jiaqili404.github.io/RAAG/">
+<meta property="og:image" content="https://jiaqili404.github.io/RAAG/assets/og.jpg">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#07080b">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2307080b'/%3E%3Ccircle cx='9.5' cy='22.5' r='4' fill='%23ffaa2b'/%3E%3Cpath d='M12.2 19.8 20.6 11.4' stroke='%234aa8ff' stroke-width='2.4' stroke-linecap='round'/%3E%3Ccircle cx='23' cy='9' r='4.2' fill='none' stroke='%234aa8ff' stroke-width='2.4'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+<script>document.documentElement.classList.add('js')</script>
+</head>
+<body>
+
+<header class="top">
+  <a class="brand" href="#top" aria-label="RAAG, back to the top">
+    <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><circle cx="9.5" cy="22.5" r="4" fill="var(--obj)"/><path d="M12.2 19.8 20.6 11.4" stroke="var(--grip)" stroke-width="2.4" stroke-linecap="round"/><circle cx="23" cy="9" r="4.2" fill="none" stroke="var(--grip)" stroke-width="2.4"/></svg>
+    RAAG
+  </a>
+  <nav class="story" id="story" aria-label="The story, screen by screen"></nav>
+  <nav class="links" aria-label="Project links">
+    <a href="https://arxiv.org/abs/2611.41672">Paper</a>
+    <a href="https://github.com/JiaqiLi404/RAAG">Code</a>
+    <a href="https://huggingface.co/skylake404/RAAG">Hugging Face</a>
+  </nav>
+</header>
+<div class="progress" aria-hidden="true"></div>
+<nav class="dots" id="dots" aria-label="Sections"></nav>
+
+<main id="deck">
+
+<!-- 1 ─ Cover: the memory wall -->
+<section class="page hero" id="top" data-label="RAAG">
+  <canvas id="wall" aria-hidden="true"></canvas>
+  <div class="veil" aria-hidden="true"></div>
+  <div class="wrap hero-in">
+    <div class="h-text">
+    <h1 data-a>RAAG</h1>
+    <svg class="rel" viewBox="0 0 420 40" aria-hidden="true" data-a style="--i:1">
+      <circle cx="12" cy="30" r="8" fill="var(--obj)"/>
+      <path class="draw" d="M24 27 L392 12" pathLength="1" stroke="var(--grip)" stroke-width="3" stroke-linecap="round" fill="none"/>
+      <circle cx="404" cy="11" r="9" fill="none" stroke="var(--grip)" stroke-width="3"/>
+    </svg>
+    <p class="sub" data-a style="--i:2">Reuse a robot's past successes on new objects and scenes, with no retraining.</p>
+    <p class="tag" data-a style="--i:3">RAAG recalls where the gripper should be relative to the object, and steers the model there.</p>
+    <div class="cta" data-a style="--i:4">
+      <a class="btn p" href="https://arxiv.org/abs/2611.41672">Paper <span aria-hidden="true">↗</span></a>
+      <a class="btn" href="https://github.com/JiaqiLi404/RAAG">Code <span aria-hidden="true">↗</span></a>
+      <a class="btn" href="https://huggingface.co/skylake404/RAAG">Models and memories <span aria-hidden="true">↗</span></a>
+      <a class="btn" href="https://huggingface.co/datasets/skylake404/FailureBench">FailureBench <span aria-hidden="true">↗</span></a>
+    </div>
+    <p class="authors" data-a style="--i:5"><span>Jiaqi Li</span> · <span>Guangming Wang</span> · <span>Shuntian Zheng</span> · <span>Zitong Zhang</span> · <span>Hoang Hai Pham</span> · <span>Yu Fang</span> · <span>Sai Gu</span> · <span>Hesheng Wang</span> · <span>Yu Guan</span></p>
+    </div>
+    <!-- one example at a glance: the same start, the model alone and with RAAG, and the success RAAG recalled (filled from assets/data.js) -->
+    <figure class="demo" id="demo" data-a style="--i:3" aria-label="Example: a pipe at an unseen position, the model alone and with RAAG"></figure>
+  </div>
+  <p class="wall-note">Behind: our <b id="wallCount">750</b> remembered successes, each at its grasp.</p>
+  <a class="cue" href="#problem" aria-label="Next section"><span></span></a>
+</section>
+
+<!-- 2 ─ Background and the problem -->
+<section class="page problem" id="problem" data-label="Problem">
+  <div class="wrap split">
+    <div class="col-text">
+      <p class="from" data-a>Why this matters</p>
+      <h2 data-a>Robot AI models fail in new scenes.</h2>
+      <p class="lead" data-a style="--i:1">A vision-language-action (VLA) model turns a camera image and an instruction into arm moves. Trained on demonstrations, it struggles in scenes unlike them.</p>
+      <div class="vla" data-a style="--i:2" role="img" aria-label="A VLA model takes a camera image and an instruction, and outputs the arm's moves">
+        <div class="vin">
+          <img src="assets/recall/now.jpg" alt="">
+          <span class="say">“Put the pipe on the plate”</span>
+        </div>
+        <i class="wire" aria-hidden="true"></i>
+        <div class="core"><b>VLA</b><span>model</span></div>
+        <i class="wire" aria-hidden="true"></i>
+        <div class="vout">
+          <svg viewBox="0 0 96 64" aria-hidden="true"><path class="tr" d="M10 54 C 28 12, 60 10, 84 26" pathLength="1"/><circle class="tip" cx="84" cy="26" r="5"/></svg>
+          <span>arm moves</span>
+        </div>
+      </div>
+      <div class="pi" data-a style="--i:3">
+        <p>π0, a widely used VLA, on LIBERO-Plus</p>
+        <div><b>86.5%</b><span>success, new lighting</span></div>
+        <div><b class="bad">17.3%</b><span>success, camera moved</span></div>
+      </div>
+    </div>
+    <div class="fails" id="fails"></div>
+  </div>
+</section>
+
+<!-- 3 ─ Why reusing a success usually fails -->
+<section class="page reuse" id="reuse" data-label="Today's fixes">
+  <div class="wrap">
+    <div class="head">
+      <p class="from" data-a>Models fail in new scenes. How is that fixed today?</p>
+      <h2 data-a>Today's fixes need more data, or the same scene.</h2>
+    </div>
+    <div class="ways">
+      <figure class="way" data-a style="--i:2">
+        <svg class="anim tn" viewBox="0 0 320 200" aria-hidden="true">
+          <g class="demos"><rect x="24" y="26" width="56" height="40" rx="5"/><rect x="92" y="26" width="56" height="40" rx="5"/><rect x="160" y="26" width="56" height="40" rx="5"/><rect x="228" y="26" width="56" height="40" rx="5"/></g>
+          <g class="plays" fill="#c9d1dc"><path d="M47 39 L59 46 L47 53Z"/><path d="M115 39 L127 46 L115 53Z"/><path d="M183 39 L195 46 L183 53Z"/><path d="M251 39 L263 46 L251 53Z"/></g>
+          <text x="24" y="92">new demonstrations</text>
+          <text class="mdl m0" x="24" y="128">retraining π0 …</text>
+          <text class="mdl m1" x="24" y="128">retraining OpenVLA-OFT …</text>
+          <text class="mdl m2" x="24" y="128">retraining π0.5 …</text>
+          <rect x="24" y="140" width="270" height="10" rx="5" fill="rgba(255,255,255,.08)"/>
+          <rect class="fill" x="24" y="140" width="270" height="10" rx="5" fill="var(--obj)"/>
+          <text x="24" y="180" class="dim">again for every model</text>
+        </svg>
+        <figcaption><b>Retrain</b>Needs new data and training, for every model.</figcaption>
+      </figure>
+      <figure class="way" data-a style="--i:3">
+        <svg class="anim rp" viewBox="0 0 320 200" aria-hidden="true">
+          <path d="M14 96 L306 72 L306 198 L14 198Z" fill="#20242c"/>
+          <ellipse cx="96" cy="150" rx="24" ry="8" fill="none" stroke="var(--obj)" stroke-width="2" stroke-dasharray="4 4" opacity=".75"/>
+          <text x="96" y="180" text-anchor="middle">where it was</text>
+          <g><rect x="208" y="108" width="30" height="40" rx="3" fill="var(--obj)"/><ellipse cx="223" cy="108" rx="15" ry="5" fill="#ffc979"/><ellipse cx="223" cy="148" rx="15" ry="5" fill="#d9861a"/></g>
+          <text x="223" y="180" text-anchor="middle">where it is</text>
+          <path class="old" d="M150 16 L96 128" stroke="var(--grip)" stroke-width="2.5" stroke-dasharray="5 6" fill="none"/>
+          <g class="gr"><rect x="-3" y="-44" width="6" height="34" fill="#4d5562"/><rect x="-17" y="-12" width="34" height="7" rx="2" fill="#7d8796"/>
+            <rect class="f1" x="-17" y="-6" width="5" height="18" rx="2" fill="#c9d1dc"/><rect class="f2" x="12" y="-6" width="5" height="18" rx="2" fill="#c9d1dc"/></g>
+          <g class="x"><circle cx="96" cy="124" r="15" fill="rgba(255,93,108,.18)"/><path d="M89 117 103 131 M103 117 89 131" stroke="var(--bad)" stroke-width="3" stroke-linecap="round"/></g>
+        </svg>
+        <figcaption><b>Replay a success</b>Needs the object in the same place.</figcaption>
+      </figure>
+      <figure class="way" data-a style="--i:4">
+        <svg class="anim lk" viewBox="0 0 320 200" aria-hidden="true">
+          <g><rect x="16" y="22" width="130" height="96" rx="8" fill="#2b2f36"/><path d="M16 74 L146 64 L146 110 Q146 118 138 118 L24 118 Q16 118 16 110Z" fill="#8a4a2a"/>
+            <rect x="70" y="58" width="22" height="34" rx="3" fill="#d7263d"/><rect x="70" y="68" width="22" height="10" fill="#f4f1ea"/><ellipse cx="81" cy="58" rx="11" ry="3.5" fill="#c9ced6"/></g>
+          <text x="81" y="138" text-anchor="middle">remembered</text>
+          <g><rect x="174" y="22" width="130" height="96" rx="8" fill="#167f8f"/><path d="M174 74 L304 64 L304 110 Q304 118 296 118 L182 118 Q174 118 174 110Z" fill="#f29bb8"/>
+            <rect x="228" y="58" width="22" height="34" rx="3" fill="#1f5fd6"/><path d="M228 66 L250 60 M228 76 L250 70 M228 86 L250 80" stroke="#e9f1ff" stroke-width="4"/><ellipse cx="239" cy="58" rx="11" ry="3.5" fill="#c9ced6"/></g>
+          <text x="239" y="138" text-anchor="middle">now</text>
+          <rect class="scan" x="14" y="18" width="3" height="104" rx="1.5" fill="#fff"/>
+          <text x="40" y="166">looks alike?</text>
+          <rect x="120" y="158" width="150" height="9" rx="4.5" fill="rgba(255,255,255,.08)"/>
+          <rect class="meter" x="120" y="158" width="150" height="9" rx="4.5" fill="var(--bad)"/>
+          <g class="x"><circle cx="290" cy="162" r="12" fill="rgba(255,93,108,.18)"/><path d="M284.5 156.5 295.5 167.5 M295.5 156.5 284.5 167.5" stroke="var(--bad)" stroke-width="2.6" stroke-linecap="round"/></g>
+        </svg>
+        <figcaption><b>Match by appearance</b>Needs the same object, colors and textures.</figcaption>
+      </figure>
+    </div>
+    <p class="so" data-a style="--i:5">So the memory must cover <b>nearly every scene</b>: costly to collect, narrow in use.</p>
+  </div>
+</section>
+
+<!-- 4 ─ The observation -->
+<section class="page insight" id="insight" data-label="Key insight">
+  <div class="wrap split rev">
+    <div class="col-text">
+      <p class="from" data-a>So what part of a success does carry over?</p>
+      <h2 data-a>Same shape, same grasp.</h2>
+      <p class="lead" data-a style="--i:1">A grasp depends on the object's <span class="o">shape and size</span>, rather than its colors or the table. So the <span class="g">gripper's position relative to the object</span> carries over to new scenes.</p>
+      <ul class="checks" data-a style="--i:2">
+        <li class="chg"><span class="k">Background</span><span class="v" id="bgName">wood</span><em>changes</em></li>
+        <li class="chg"><span class="k">Appearance</span><span class="v" id="skName">red label</span><em>changes</em></li>
+        <li class="same"><span class="k">Shape and size</span><em>same</em></li>
+        <li class="same rel-row"><span class="k">Gripper relative to the object</span><em>same</em></li>
+      </ul>
+    </div>
+    <figure class="morph" data-a style="--i:1" aria-label="Animation: the same can in six scenes and five finishes; the gripper always closes at the same place relative to it">
+      <svg viewBox="0 0 640 480" id="morph">
+        <defs>
+          <linearGradient id="wood" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#9a5530"/><stop offset="1" stop-color="#5e301a"/></linearGradient>
+          <pattern id="grain" width="140" height="18" patternUnits="userSpaceOnUse" patternTransform="rotate(-12)"><path d="M0 9 C35 4 70 14 140 8" stroke="#3f1f10" stroke-opacity=".35" stroke-width="2" fill="none"/></pattern>
+          <pattern id="turf" width="10" height="10" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1.3" fill="#2f7a2a"/><circle cx="8" cy="7" r="1.1" fill="#8fd06e"/></pattern>
+          <linearGradient id="metal" x1="0" x2="1"><stop offset="0" stop-color="#6d7480"/><stop offset=".35" stop-color="#e7ebf0"/><stop offset=".55" stop-color="#9aa2ad"/><stop offset="1" stop-color="#4b525c"/></linearGradient>
+          <pattern id="stripes" width="22" height="22" patternUnits="userSpaceOnUse" patternTransform="rotate(35)"><rect width="22" height="22" fill="#1f5fd6"/><rect width="9" height="22" fill="#e9f1ff"/></pattern>
+          <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse"><rect width="20" height="20" fill="#ffd23f"/><circle cx="10" cy="10" r="4.5" fill="#e03a5f"/></pattern>
+          <pattern id="birch" width="100" height="16" patternUnits="userSpaceOnUse"><rect width="100" height="16" fill="#d9b382"/><path d="M0 8 C30 3 60 13 100 7" stroke="#a87545" stroke-width="2.5" fill="none"/></pattern>
+          <linearGradient id="shade" x1="0" x2="1"><stop offset="0" stop-color="#000" stop-opacity=".35"/><stop offset=".45" stop-color="#fff" stop-opacity=".12"/><stop offset="1" stop-color="#000" stop-opacity=".4"/></linearGradient>
+          <marker id="ah" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="var(--grip)"/></marker>
+          <clipPath id="canclip"><path d="M268 252 a52 15 0 0 1 104 0 v134 a52 15 0 0 1 -104 0 z"/></clipPath>
+        </defs>
+        <g class="bgs">
+          <g class="bg on"><rect width="640" height="480" fill="#2b2f36"/><path d="M0 170 L640 120 L640 480 L0 480Z" fill="url(#wood)"/><path d="M0 170 L640 120 L640 480 L0 480Z" fill="url(#grain)"/></g>
+          <g class="bg"><rect width="640" height="480" fill="#d8d3cf"/><path d="M0 170 L640 120 L640 480 L0 480Z" fill="#f29bb8"/></g>
+          <g class="bg"><rect width="640" height="480" fill="#284a5c"/><path d="M0 170 L640 120 L640 480 L0 480Z" fill="#62c1ea"/></g>
+          <g class="bg"><rect width="640" height="480" fill="#167f8f"/><path d="M0 170 L640 120 L640 480 L0 480Z" fill="#f6c42c"/></g>
+          <g class="bg"><rect width="640" height="480" fill="#5a4b39"/><path d="M0 170 L640 120 L640 480 L0 480Z" fill="#4f9e3f"/><path d="M0 170 L640 120 L640 480 L0 480Z" fill="url(#turf)"/></g>
+          <g class="bg"><rect width="640" height="480" fill="#c9ccd3"/><path d="M0 170 L640 120 L640 480 L0 480Z" fill="#eceef2"/><path d="M40 300 C160 250 220 360 360 310 S560 360 640 300 M120 470 C220 400 330 450 420 380" stroke="#a9adb7" stroke-width="2" fill="none" opacity=".7"/></g>
+        </g>
+        <ellipse cx="320" cy="392" rx="74" ry="18" fill="#000" opacity=".28"/>
+        <g class="can">
+          <g class="sk on"><rect x="268" y="252" width="104" height="134" fill="#d7263d" clip-path="url(#canclip)"/><rect x="268" y="296" width="104" height="40" fill="#f4f1ea" clip-path="url(#canclip)"/></g>
+          <g class="sk"><rect x="268" y="236" width="104" height="166" fill="url(#stripes)" clip-path="url(#canclip)"/></g>
+          <g class="sk"><rect x="268" y="236" width="104" height="166" fill="url(#dots)" clip-path="url(#canclip)"/></g>
+          <g class="sk"><rect x="268" y="236" width="104" height="166" fill="url(#metal)" clip-path="url(#canclip)"/></g>
+          <g class="sk"><rect x="268" y="236" width="104" height="166" fill="url(#birch)" clip-path="url(#canclip)"/></g>
+          <rect x="268" y="236" width="104" height="166" fill="url(#shade)" clip-path="url(#canclip)"/>
+          <ellipse cx="320" cy="252" rx="52" ry="15" fill="#c9ced6"/><ellipse cx="320" cy="252" rx="40" ry="10" fill="#aab1bb"/>
+        </g>
+        <g class="geo">
+          <path class="outline" d="M268 252 a52 15 0 0 1 104 0 v134 a52 15 0 0 1 -104 0 z" fill="none" stroke="var(--obj)" stroke-width="3" stroke-dasharray="9 8"/>
+          <circle class="ghost" cx="320" cy="196" r="15" fill="none" stroke="var(--grip)" stroke-width="3" stroke-dasharray="5 6"/>
+          <path class="vec" d="M320 318 L320 216" stroke="var(--grip)" stroke-width="4" stroke-linecap="round" marker-end="url(#ah)"/>
+          <circle cx="320" cy="318" r="9" fill="var(--obj)" stroke="#fff" stroke-width="2.5"/>
+        </g>
+        <g class="grip">
+          <rect x="304" y="-220" width="32" height="404" rx="6" fill="#202329"/>
+          <rect x="292" y="150" width="56" height="34" rx="6" fill="#2b2f37"/>
+          <rect x="236" y="182" width="168" height="24" rx="7" fill="#30353e"/>
+          <g class="fl"><rect x="238" y="198" width="18" height="118" rx="5" fill="#1b1e23"/></g>
+          <g class="fr"><rect x="384" y="198" width="18" height="118" rx="5" fill="#1b1e23"/></g>
+          <circle class="tcp" cx="320" cy="196" r="15" fill="none" stroke="var(--grip)" stroke-width="3.5"/>
+        </g>
+      </svg>
+      <figcaption>Six tables, five finishes, one grasp.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<!-- 5 ─ How it works -->
+<section class="page method" id="method" data-label="How it works">
+  <div class="wrap">
+    <p class="from" data-a>RAAG reuses exactly this relation, in three steps:</p>
+    <div class="m-head">
+      <h2 data-a>Remember. Recall. Guide.</h2>
+      <div class="steps" role="tablist" aria-label="Method steps" data-a style="--i:1">
+        <button role="tab" type="button" data-step="0"><b>Remember</b><span>the gripper's position relative to the object, through each success</span><i></i></button>
+        <button role="tab" type="button" data-step="1"><b>Recall</b><span>the moment that best matches now, by relation and shape</span><i></i></button>
+        <button role="tab" type="button" data-step="2"><b>Guide</b><span>the model to what that success did next, on the current object</span><i></i></button>
+      </div>
+    </div>
+    <div class="stage" id="stage" data-step="0" data-a style="--i:2">
+      <div class="scene s0">
+        <figure class="shot">
+          <video id="memVid" src="assets/ex/position/memory.mp4" poster="assets/ex/position/memory.jpg" muted playsinline preload="none"></video>
+          <svg class="ov" viewBox="0 0 100 75" preserveAspectRatio="none" aria-hidden="true">
+            <line id="memLine" x1="0" y1="0" x2="0" y2="0" stroke="var(--grip)" stroke-width=".7" stroke-linecap="round"/>
+            <circle id="memRef" r="1.3" fill="var(--obj)" stroke="#fff" stroke-width=".35"/>
+            <circle id="memGrip" r="1.6" fill="none" stroke="var(--grip)" stroke-width=".6"/>
+          </svg>
+          <span class="chip" id="memChip">gripper relative to the object</span>
+        </figure>
+        <div class="explain">
+          <p class="kicker">Remember</p>
+          <h3>A past success: a potted plant onto a plate</h3>
+          <p>RAAG stores where the gripper is relative to the object, then to the plate.</p>
+          <div class="phases" id="phases"><span class="ph a">reach and grasp</span><span class="ph c">carry and release</span><i class="head"></i></div>
+        </div>
+      </div>
+      <div class="scene s1">
+        <figure class="shot query">
+          <img src="assets/recall/now.jpg" alt="Now: a pipe on a wooden table, the gripper high above it">
+          <svg class="ov" viewBox="0 0 100 75" preserveAspectRatio="none" aria-hidden="true" id="queryOv"></svg>
+          <figcaption><b>Now</b> · a pipe at an unseen position</figcaption>
+        </figure>
+        <div class="cands" id="cands"></div>
+      </div>
+      <div class="scene s2">
+        <figure class="shot">
+          <img src="assets/recall/mem_end.jpg" alt="The recalled success at its grasp: the gripper around the potted plant">
+          <svg class="ov" viewBox="0 0 100 75" preserveAspectRatio="none" aria-hidden="true" id="endOv"></svg>
+          <figcaption><b>Recalled</b> · its next step: the grasp</figcaption>
+        </figure>
+        <div class="hop" aria-hidden="true"><svg viewBox="0 0 120 40"><path d="M6 20 H104" stroke="var(--grip)" stroke-width="3" stroke-dasharray="6 6" fill="none"/><path d="M100 10 114 20 100 30" stroke="var(--grip)" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg><span>same relation, new object</span></div>
+        <figure class="shot target">
+          <video id="guideVid" src="assets/ex/position/raag.mp4" poster="assets/recall/now.jpg" muted playsinline preload="none"></video>
+          <svg class="ov" viewBox="0 0 100 75" preserveAspectRatio="none" aria-hidden="true" id="targetOv"></svg>
+          <figcaption><b>With RAAG</b> · the same grasp, on the pipe</figcaption>
+          <span class="stamp ok" id="guideOk">✓ success</span>
+        </figure>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 6 ─ What RAAG adds -->
+<section class="page why" id="why" data-label="What it adds">
+  <div class="wrap">
+    <div class="head">
+      <p class="from" data-a>Reusing the relation, not the scene, gives RAAG what other fixes lack:</p>
+      <h2 data-a>Small memory. No training. Many models.</h2>
+    </div>
+    <div class="advs">
+      <article class="adv" data-a style="--i:2">
+        <div class="av pv" id="pvObj" aria-label="Pairs of a remembered success and a new episode it guided"></div>
+        <div class="at"><h3>One success, many objects</h3><p>A potted plant's grasp guided a pipe's: a new object, look and place.</p></div>
+      </article>
+      <article class="adv" data-a style="--i:3">
+        <div class="av hv"><canvas id="headCv" aria-label="RAAG nudging three kinds of action output toward the target: action tokens, flow samples and directly predicted actions"></canvas></div>
+        <div class="at"><h3>No training</h3><p>The model stays frozen. RAAG nudges its actions, whether tokens, flow samples or direct predictions.</p></div>
+      </article>
+      <article class="adv" data-a style="--i:4">
+        <div class="av pv" id="pvModel" aria-label="Pairs of a success recorded with one model and an episode of another model it guided"></div>
+        <div class="at"><h3>One memory, many models</h3><p>π0.5's successes guide π0 and OpenVLA-OFT; SpatialVLA's guide OpenVLA-7B.</p></div>
+      </article>
+      <article class="adv" data-a style="--i:5">
+        <div class="av gv"><canvas id="growCanvas" aria-label="The memory filling up, one success at a time"></canvas><span class="hk"><b id="growN">0</b> successes</span></div>
+        <div class="at"><h3>Grows with every success</h3><p>Add a success and RAAG can recall it at once. Nothing is retrained.</p></div>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- 7 ─ Results -->
+<section class="page results" id="results" data-label="Results">
+  <div class="wrap">
+    <div class="r-head">
+      <div>
+        <p class="from" data-a>Does it work? Success rate (%), <span class="a0">model alone</span>&nbsp;→&nbsp;<span class="a1">with RAAG</span>:</p>
+        <h2 data-a>Biggest gains where the model struggled.</h2>
+      </div>
+      <div class="big" id="big" data-a style="--i:1"></div>
+    </div>
+    <div class="cards" id="resCards"></div>
+    <p class="fine" data-a style="--i:6">Model alone: our paper's baselines. With RAAG: the released code; on LIBERO-Plus, a 560-task subset. Real robot: SO-ARM101, 60 trials per plate.</p>
+  </div>
+</section>
+
+<!-- 8 ─ Examples -->
+<section class="page examples" id="examples" data-label="Videos">
+  <div class="wrap">
+    <div class="x-head">
+      <div>
+        <p class="from" data-a>What those gains look like:</p>
+        <h2 data-a>Same start, with and without RAAG.</h2>
+        <p class="lead" data-a style="--i:1">We picked failures of the model alone; the results count every episode.</p>
+      </div>
+      <div class="x-nav" data-a style="--i:2">
+        <button type="button" class="arrow" id="xPrev" aria-label="Previous example">←</button>
+        <button type="button" class="arrow" id="xNext" aria-label="Next example">→</button>
+      </div>
+    </div>
+    <div class="chips" id="xChips" role="tablist" aria-label="Examples" data-a style="--i:2"></div>
+    <div class="track" id="xTrack" data-a style="--i:3"></div>
+  </div>
+</section>
+
+<!-- 9 ─ Get started and cite -->
+<section class="page start" id="start" data-label="Get started">
+  <div class="wrap split even">
+    <div>
+      <p class="from" data-a>All of it is open:</p>
+      <h2 data-a>Try it yourself.</h2>
+      <p class="lead" data-a style="--i:1">Code, models, memories and the FailureBench dataset.</p>
+      <div class="cta" data-a style="--i:2">
+        <a class="btn p" href="https://github.com/JiaqiLi404/RAAG#quick-start">Quick start <span aria-hidden="true">↗</span></a>
+        <a class="btn" href="https://arxiv.org/abs/2611.41672">Paper <span aria-hidden="true">↗</span></a>
+      </div>
+      <nav class="docs" aria-label="Documentation" data-a style="--i:3">
+        <a href="https://github.com/JiaqiLi404/RAAG/blob/main/docs/INSTALL.md">Install</a>
+        <a href="https://github.com/JiaqiLi404/RAAG/blob/main/docs/DATA.md">Models and data</a>
+        <a href="https://github.com/JiaqiLi404/RAAG/blob/main/docs/MEMORY.md">Build a memory</a>
+        <a href="https://github.com/JiaqiLi404/RAAG/blob/main/docs/RUN.md">Run evaluations</a>
+        <a href="https://github.com/JiaqiLi404/RAAG/blob/main/docs/REAL_ROBOT.md">SO-ARM101 robot</a>
+      </nav>
+    </div>
+    <div>
+      <h3 class="cite-h" data-a style="--i:2">Cite</h3>
+      <div class="code" data-a style="--i:3">
+        <button class="copy" type="button" data-copy="bib">Copy</button>
+<pre id="bib"><code>@article{li2026raag,
+  title={RAAG: Training-Free Retrieval-Augmented Action Generation Guided by Gripper--Object Geometry from Successful Experience},
+  author={Li, Jiaqi and Wang, Guangming and Zheng, Shuntian and Zhang, Zitong and Pham, Hoang Hai and Fang, Yu and Gu, Sai and Wang, Hesheng and Guan, Yu},
+  journal={arXiv preprint arXiv:2611.41672},
+  year={2026}
+}</code></pre>
+      </div>
+      <p class="thanks" data-a style="--i:4">RAAG builds on <a href="https://github.com/RLinf/RLinf">RLinf</a>, <a href="https://github.com/gen-robot/RL4VLA">RL4VLA</a>, <a href="https://github.com/moojink/openvla-oft">OpenVLA-OFT</a>, <a href="https://github.com/Physical-Intelligence/openpi">openpi</a>, <a href="https://github.com/simpler-env/SimplerEnv">SimplerEnv</a> and <a href="https://github.com/sylvestf/LIBERO-plus">LIBERO-Plus</a>. Code under the Apache License 2.0.</p>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<script src="assets/data.js"></script>
+<script src="main.js"></script>
+</body>
+</html>

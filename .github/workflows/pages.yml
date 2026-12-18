@@ -1,0 +1,37 @@
+# Deploys the project page (website/) to GitHub Pages: https://jiaqili404.github.io/RAAG/
+name: Project page
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    # the public repository serves the page; other copies of the code skip this job
+    if: github.repository == 'JiaqiLi404/RAAG'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Collect the page (the asset build script stays out)
+        run: |
+          mkdir _site
+          cp -r website/index.html website/style.css website/main.js website/assets _site/
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4

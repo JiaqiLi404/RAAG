@@ -1,5 +1,6 @@
 # RAAG: Training-Free Retrieval-Augmented Action Generation Guided by Gripper–Object Geometry from Successful Experience
 
+[![Project page](https://img.shields.io/badge/Project-Page-4aa8ff.svg)](https://jiaqili404.github.io/RAAG/)
 [![arXiv:2611.41672](https://img.shields.io/badge/arXiv-2611.41672-b31b1b.svg)](https://arxiv.org/abs/2611.41672)
 [![Hugging Face: RAAG resources](https://img.shields.io/badge/Hugging%20Face-RAAG%20resources-FFD21E)](https://huggingface.co/skylake404/RAAG)
 [![Hugging Face: FailureBench dataset](https://img.shields.io/badge/Hugging%20Face-FailureBench-FFD21E)](https://huggingface.co/datasets/skylake404/FailureBench)
