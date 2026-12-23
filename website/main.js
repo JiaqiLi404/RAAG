@@ -95,20 +95,48 @@
     sprite.addEventListener('load', () => { if (on && !raf) raf = requestAnimationFrame(draw); });
   });
 
-  /* ── 1 hero: one example at a glance (the same one leads the examples screen) ── */
+  /* The left clip is the remembered plant pot. The right clip is the pipe in the new task. */
   safe('demo', () => {
-    const e = EX.position, box = $('#demo');
-    if (!e || !box) return;
-    const v = (f, lab) => `<div class="vbox"><video src="assets/ex/${e.key}/${f}.mp4" poster="assets/ex/${e.key}/${RM ? f + '_end' : f}.jpg" muted playsinline preload="auto"></video>` +
-      (lab ? `<span class="lab">${lab}</span><span class="end">${f === 'frozen' ? '✕ failed' : '✓ success'}</span>` : '') + '</div>';
-    box.innerHTML =
-      `<p class="d-top"><span><b>Task:</b> put the pipe on the plate</span><span>same start · unseen position</span></p>` +
-      `<div class="d-grid"><figure class="fz">${v('frozen', 'Model alone')}<figcaption>${esc(e.frozen)}</figcaption></figure>` +
-      `<figure class="rg">${v('raag', 'With RAAG')}<figcaption>${esc(e.raag)}</figcaption></figure>` +
-      `<figure class="mm">${v('memory')}<figcaption><b>↺ Recalled from memory</b>${esc(e.recalled)}</figcaption></figure></div>`;
-    const figs = $$('figure', box), set = clipSet(figs);
-    if (RM) figs.forEach(f => f.classList.add('done'));
-    hook('top', { on() { set.start(); }, off() { set.stop(); } });
+    const box = $('#demo'), video = $('video', box), button = $('button', box);
+    const guide = $('.grasp-guide', box), route = $('.grasp-route', box), match = $('.grasp-match', box);
+    let active = false, held = RM;
+    const length = route.getTotalLength();
+    const clamp = x => Math.max(0, Math.min(1, x));
+    // Use the clip's clock so the markers stay aligned through pauses, buffering and loops.
+    function draw(time) {
+      if (!time && held) return; // The still poster shows both grasps.
+      guide.setAttribute('opacity', clamp((4.8 - time) / .45));
+      if (time >= 4.8) return;
+      const progress = ease(clamp((time - 1) / 1.9));
+      const { x, y } = route.getPointAtLength(length * progress);
+      match.setAttribute('transform', `translate(${x} ${y}) rotate(${39 - 30 * progress})`);
+    }
+    if (video.requestVideoFrameCallback) {
+      video.requestVideoFrameCallback(function frame(_, { mediaTime }) {
+        draw(mediaTime);
+        video.requestVideoFrameCallback(frame);
+      });
+    } else {
+      let frame;
+      function update() {
+        draw(video.currentTime);
+        if (!video.paused) frame = requestAnimationFrame(update);
+      }
+      video.addEventListener('play', () => { cancelAnimationFrame(frame); update(); });
+    }
+
+    function sync() {
+      button.classList.toggle('paused', held);
+      button.setAttribute('aria-label', held ? 'Play grasp animation' : 'Pause grasp animation');
+      if (!active || held || document.hidden) video.pause();
+      else video.play().catch(error => {
+        if (error.name === 'NotAllowedError') { held = true; sync(); }
+      });
+    }
+    button.hidden = false;
+    button.addEventListener('click', () => { held = !held; sync(); });
+    document.addEventListener('visibilitychange', sync);
+    hook('top', { on() { active = true; sync(); }, off() { active = false; sync(); } });
   });
 
   /* ── 2 the problem: VLAs failing once the scene changes ── */

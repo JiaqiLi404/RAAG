@@ -20,13 +20,11 @@ there.**
   against a 75.9% baseline. On a real SO-ARM101 arm, success with an unseen plate rose from 10.0% to 56.7%.
 
 <p align="center">
-  <img src="docs/assets/examples/maniskill_position.gif" width="100%" alt="ManiSkill3, a pipe at an unseen position: the frozen OpenVLA-OFT goes to the plate empty-handed; with RAAG it grasps the pipe the way a potted plant was grasped in another scene">
+  <img src="docs/assets/examples/grasp_transfer.gif" width="100%" alt="In ManiSkill3, the robot picks up a plant pot in the recorded episode on the left. On the right, it uses RAAG to pick up a pipe and place it on a plate.">
 </p>
 
 <p align="center"><em>
-ManiSkill3, a pipe at an unseen position (seed 20). Left: the frozen policy goes
-to the plate empty-handed. Middle: with RAAG it grasps the pipe and places it. Right: the success RAAG recalled, with a
-potted plant. The closing still shows the shared gripper–object relation.
+The yellow markers show how RAAG adapts a successful grasp of a plant pot to pick up a pipe.
 </em></p>
 
 ## Method
@@ -71,7 +69,14 @@ by a success with a hamburger.
 **LIBERO-Plus** The frozen policy drops the book. With RAAG, π0 puts it in the caddy.
 
 <details>
-<summary>More examples: an unseen texture, the wrong object, SimplerEnv, a new robot start</summary>
+<summary>More examples from ManiSkill3, SimplerEnv Bridge and LIBERO-Plus</summary>
+
+<p align="center">
+  <img src="docs/assets/examples/maniskill_position.gif" width="100%" alt="OpenVLA-OFT misses the pipe on its own. With RAAG, it picks up the pipe using a remembered grasp of a plant pot.">
+</p>
+
+**ManiSkill3**, a pipe at an unseen position (seed 20). OpenVLA-OFT reaches the plate empty-handed (left).
+With RAAG, it picks up the pipe and places it on the plate (middle), guided by a past grasp of a plant pot (right).
 
 <p align="center">
   <img src="docs/assets/examples/maniskill_vision.gif" width="100%" alt="ManiSkill3, an unseen texture over the image: the frozen OpenVLA-OFT pushes the can away without picking it up; with RAAG it grasps the can the way a ketchup bottle was grasped in a training scene">

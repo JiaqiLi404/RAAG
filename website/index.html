@@ -59,8 +59,36 @@
     </div>
     <p class="authors" data-a style="--i:5"><span>Jiaqi Li</span> · <span>Guangming Wang</span> · <span>Shuntian Zheng</span> · <span>Zitong Zhang</span> · <span>Hoang Hai Pham</span> · <span>Yu Fang</span> · <span>Sai Gu</span> · <span>Hesheng Wang</span> · <span>Yu Guan</span></p>
     </div>
-    <!-- one example at a glance: the same start, the model alone and with RAAG, and the success RAAG recalled (filled from assets/data.js) -->
-    <figure class="demo" id="demo" data-a style="--i:3" aria-label="Example: a pipe at an unseen position, the model alone and with RAAG"></figure>
+    <figure class="demo" id="demo" data-a style="--i:3">
+      <div class="transfer">
+        <video src="assets/transfer.mp4" poster="assets/transfer.jpg" muted loop playsinline preload="auto"
+               aria-label="RAAG uses a remembered grasp of a plant pot on the left to guide the gripper around a pipe on the right."></video>
+        <svg viewBox="0 0 920 400" fill="none" aria-hidden="true" focusable="false">
+          <defs>
+            <g id="grasp-axis" stroke-linecap="round">
+              <path d="M-25 0H25" stroke="#102432" stroke-width="7"/>
+              <path d="M-25 0H25" stroke="#ffe698" stroke-width="4" stroke-dasharray="5 6"/>
+              <g fill="#ffe698" stroke="#102432" stroke-width="4">
+                <circle cx="-25" r="9"/><circle cx="25" r="9"/>
+              </g>
+            </g>
+          </defs>
+          <path d="M460 0V400" stroke="#101e2b" stroke-width="3"/>
+          <g class="grasp-guide">
+            <path class="grasp-route" d="M192 300 Q440 126 666 301" stroke="#102432" stroke-width="6" stroke-dasharray="10 10"/>
+            <use href="#grasp-axis" transform="translate(192 300) rotate(39)"/>
+            <use class="grasp-match" href="#grasp-axis" transform="translate(666 301) rotate(9)"/>
+          </g>
+          <g transform="translate(460 142)">
+            <rect x="-172" y="-29" width="344" height="58" rx="14" fill="#101e2b" fill-opacity=".95"/>
+            <text x="-32" y="10" fill="#ffe698" text-anchor="middle">Grasp geometry</text>
+            <path d="M102 0H148l-14-14m14 14-14 14" stroke="#ffe698" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+          </g>
+        </svg>
+        <button type="button" aria-label="Pause grasp animation" hidden></button>
+      </div>
+      <figcaption><span>Memory · Plant pot</span><span>With RAAG · Pipe</span></figcaption>
+    </figure>
   </div>
   <a class="cue" href="#problem" aria-label="Next section"><span></span></a>
 </section>
